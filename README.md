@@ -93,6 +93,18 @@ This builds and opens `build/CmdTab.app`. See [Build and test](#build-and-test) 
 4. Use the menu bar icon to pause, resume, or quit, or choose **Settings…**.
 5. Press **⌘W** to close the Settings window; CmdTab keeps running in the background.
 
+### If you can’t add or enable CmdTab
+
+If you can’t add CmdTab to the Accessibility list after an update or rebuild, or CmdTab still asks for access after you enable it, quit CmdTab. In **System Settings › Privacy & Security › Accessibility**, remove the old entry, then add and enable the new app.
+
+If the problem persists, quit CmdTab and run this command in Terminal to reset Accessibility permissions for CmdTab only.
+
+```sh
+tccutil reset Accessibility local.cmdtab.CmdTab
+```
+
+Reopen the new `CmdTab.app`, click **Open Accessibility…**, and grant access again in System Settings.
+
 ### Window recovery
 
 When you release ⌘, CmdTab waits for the active app to settle and tries to restore or raise existing windows. If none appear, it passes the running app’s full path to `/usr/bin/open -a`. Finder, iTerm2, DingTalk, and other apps use the same logic. Each app decides whether to show its main window, create a window, or ignore the request. CmdTab sends at most one request per process every two seconds.
@@ -166,7 +178,7 @@ Then run `open build/CmdTab.app` to launch the app. The build regenerates `Resou
 
 Tests do not require Accessibility access or interact with running apps. For manual checks, keep the target app running and try switching to it with a visible window, all windows minimized, and the last window closed.
 
-The build uses an ad hoc signature and has no Apple notarization. If access stops working after a rebuild, quit the old version and remove its entry from Accessibility settings, then add the new app. Set `SIGN_IDENTITY` to use a signing certificate. For launch at login, move the app to Applications and open it from there before enabling the option.
+The build uses an ad hoc signature by default and has no Apple notarization. Set `SIGN_IDENTITY` to use a signing certificate. If access stops working after a rebuild, see [If you can’t add or enable CmdTab](#if-you-cant-add-or-enable-cmdtab). For launch at login, move the app to Applications and open it from there before enabling the option.
 
 ## Credits and license
 
