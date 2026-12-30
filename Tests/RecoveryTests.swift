@@ -1,0 +1,107 @@
+import AppKit
+
+@main
+struct RecoveryTests {
+    @MainActor static func main() async {
+        var count = 0
+        func check(_ condition: Bool, _ message: String) {
+            precondition(condition, message)
+            count += 1
+        }
+
+        let normal = CGSize(width: 850, height: 609)
+        check(!WindowFilter.isWindow(role: "AXWindow", subrole: "AXDesktop", size: normal,
+                                    minimized: false), "Desktop is not a document")
+        check(!WindowFilter.isWindow(role: "AXWindow", subrole: "AXFloatingWindow", size: normal,
+                                    minimized: false), "Floating panel")
+        check(!WindowFilter.usable(CGSize(width: 1920, height: 30)), "Menu bar")
+        check(!WindowFilter.usable(CGSize(width: 254, height: 90)), "Small helper window")
+        check(WindowFilter.isWindow(role: "AXWindow", subrole: "AXStandardWindow",
+                                    size: normal, minimized: false), "Document")
+        check(WindowFilter.isWindow(role: "AXWindow", subrole: nil, size: .zero, minimized: true),
+              "Missing bounds of minimized window")
+
+        var all = Recovery(restoreAll: true, openEmpty: true)
+        check(all.next(onScreen: true, minimized: 2, regular: 1) == .restoreAll, "Mixed / restore all")
+        check(all.next(onScreen: false, minimized: 2, regular: 0) == .restoreAll, "All minimized")
+        var one = Recovery(restoreAll: false, openEmpty: true)
+        check(one.next(onScreen: true, minimized: 2, regular: 1) == .done, "Keep visible window")
+        check(one.next(onScreen: false, minimized: 2, regular: 0) == .restoreOne, "Restore just one")
+        check(one.next(onScreen: true, minimized: 0, regular: 0) == .done, "Quartz visible but AX empty")
+        var off = Recovery(restoreAll: false, openEmpty: false)
+        check(off.next(onScreen: false, minimized: 0, regular: 0) == .done, "Reopening disabled")
+
+        var slow = Recovery(restoreAll: true, openEmpty: true)
+        check(slow.next(onScreen: false, minimized: 0, regular: 0) == .wait, "Wait for activation")
+        check(slow.next(onScreen: true, minimized: 0, regular: 1) == .done, "Appeared while waiting")
+        var space = Recovery(restoreAll: true, openEmpty: true)
+        check(space.next(onScreen: false, minimized: 0, regular: 1) == .raise, "Other Space")
+        check(space.next(onScreen: true, minimized: 0, regular: 1) == .done, "Space switch completed")
+        var hidden = Recovery(restoreAll: true, openEmpty: true)
+        check(hidden.next(onScreen: false, minimized: 0, regular: 2) == .raise, "Try hidden window first")
+        check(hidden.next(onScreen: false, minimized: 0, regular: 2) == .reopen, "Hidden helpers remain")
+        var delayed = Recovery(restoreAll: true, openEmpty: true)
+        check(delayed.next(onScreen: false, minimized: 0, regular: 0) == .wait, "AX late")
+        check(delayed.next(onScreen: false, minimized: 1, regular: 0) == .restoreAll, "Minimized discovered")
+
+        for path in ["/System/Library/CoreServices/Finder.app", "/Applications/iTerm.app",
+                     "/Applications/DingTalk.app", "/Applications/有 空格 & 标点.app"] {
+            var empty = Recovery(restoreAll: true, openEmpty: true)
+            check(empty.next(onScreen: false, minimized: 0, regular: 0) == .wait, "First empty result")
+            check(empty.next(onScreen: false, minimized: 0, regular: 0) == .reopen, "Confirmed empty")
+            let process = Switcher.openCommand(for: URL(filePath: path))
+            check(process.executableURL?.path == "/usr/bin/open", "System open")
+            check(process.arguments == ["-a", path], "Application path must be a single argument")
+        }
+        let early = await Switcher.destination(from: 1) { 2 }
+        check(early == 2, "Activation before Command-up")
+        var late = [1, nil, 2, 2].makeIterator()
+        let delayedTarget = await Switcher.destination(from: 1) { late.next() ?? nil }
+        check(delayedTarget == 2, "Delayed activation")
+        var changing = [2, 3].makeIterator()
+        let stale = await Switcher.destination(from: 1) { changing.next() }
+        check(stale == nil, "Destination changed while settling")
+        let cancelled = Task { await Switcher.destination(from: 1) { 2 } }
+        cancelled.cancel()
+        check(await cancelled.value == nil, "Superseded switch")
+        check(await Switcher.destination(from: 1) { 1 } == nil, "No switch")
+
+        let display = NSRect(x: 0, y: 40, width: 1440, height: 840)
+        let settings = NSRect(x: 100, y: 350, width: 372, height: 250)
+        check(SettingsWindow.reposition(settings, in: display) == nil, "Preserve the settings position")
+        check(SettingsWindow.reposition(settings.offsetBy(dx: 0, dy: 350), in: display) == NSPoint(x: 534, y: 335),
+              "Recover an inaccessible title bar")
+        let otherDisplay = NSRect(x: -1920, y: -180, width: 1920, height: 1080)
+        check(SettingsWindow.reposition(settings, in: otherDisplay) == NSPoint(x: -1146, y: 235),
+              "Bring settings to the display containing the status menu")
+
+        check(AppLanguage.system.resolved(preferences: ["en-CN", "zh-Hans-CN"]) == .english, "English first")
+        check(AppLanguage.system.resolved(preferences: ["zh-Hans-CN", "en-US"]) == .chinese, "Chinese first")
+        check(AppLanguage.system.resolved(preferences: ["de", "zh-Hant-TW"]) == .chinese, "Next supported language")
+        check(AppLanguage.system.resolved(preferences: ["fr"]) == .english, "Fallback to English")
+        check(AppLanguage.english.resolved(preferences: ["zh"]) == .english, "English override")
+        check(AppLanguage.chinese.resolved(preferences: ["en"]) == .chinese, "Chinese override")
+        let en = Strings(.english)
+        let zh = Strings(.chinese)
+        check(en["general"] == "General" && zh["general"] == "通用", "General tab")
+        check(en["switching"] == "Window Switching" && zh["switching"] == "窗口切换", "Window switching tab")
+        check(en.windowCount(1) == "1 window" && en.windowCount(3) == "3 windows", "English counts")
+        check(zh.windowCount(1) == "1 个窗口" && zh.windowCount(3) == "3 个窗口", "Chinese counts")
+        for table in ["Localizable", "InfoPlist"] {
+            func translations(_ language: AppLanguage) -> [String: String] {
+                guard let url = Bundle.main.url(forResource: table, withExtension: "strings",
+                                                subdirectory: nil, localization: language.rawValue),
+                      let data = try? Data(contentsOf: url),
+                      let values = try? PropertyListDecoder().decode([String: String].self, from: data)
+                else { return [:] }
+                return values
+            }
+            let english = translations(.english), chinese = translations(.chinese)
+            check(!english.isEmpty && english.keys == chinese.keys, "Matching keys in \(table)")
+            check(english.allSatisfy { key, value in
+                !value.isEmpty && chinese[key]?.isEmpty == false && chinese[key] != value
+            }, "Translations in \(table)")
+        }
+        print("Passed \(count) checks")
+    }
+}
