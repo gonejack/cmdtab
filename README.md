@@ -22,7 +22,8 @@
 ## Screenshots
 
 <p align="center">
-  <img src="Docs/menu-bar.png" width="336" alt="The CmdTab menu bar icon shows running, paused, and accessibility-required states.">
+  <img src="Docs/settings-general.png" width="372" alt="General settings with language, open at login, menu bar visibility, status, pause, and quit controls.">
+  <img src="Docs/settings-switching.png" width="372" alt="Window Switching settings with window restoration, reopening, minimization, and shortcuts.">
 </p>
 
 ## Features
@@ -123,7 +124,7 @@ The menu bar icon shows the current status, and the menu lets you toggle window 
 - **Access granted for some apps only**: CmdTab can control only the apps allowed in Accessibility settings.
 - **Keyboard shortcuts unavailable**: the keyboard event listener is not active.
 
-The menu also includes **Restore all minimized windows** and **Open a window if none are visible**, **Pause** or **Resume**, **Settings…** (⌘,), and **Quit CmdTab** (⌘Q).
+The menu also includes **Restore all minimized windows** and **Open a window if none are visible**, **Pause** or **Resume**, **Settings…** (⌘,), **About CmdTab**, and **Quit CmdTab** (⌘Q).
 
 ## Requirements
 

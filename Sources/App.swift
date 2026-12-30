@@ -141,12 +141,33 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         _ = add(pauseTitle, #selector(pause))
         menu.addItem(.separator())
         _ = add(strings["settings"], #selector(showSettings), ",")
+        _ = add(strings["about"], #selector(about))
+        menu.addItem(.separator())
         _ = add(strings["quitApp"], #selector(quit), "q")
     }
 
     @objc private func toggle(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String, let option = Option(rawValue: key) else { return }
         option.enabled.toggle()
+    }
+
+    @objc private func about() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "CmdTab"
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            alert.messageText += " \(version)"
+        }
+        alert.informativeText = strings["aboutText"]
+        let repository = "https://github.com/gonejack/cmdtab"
+        let link = NSTextField(labelWithAttributedString: NSAttributedString(
+            string: repository, attributes: [.link: repository]
+        ))
+        link.isSelectable = true
+        link.allowsEditingTextAttributes = true
+        link.sizeToFit()
+        alert.accessoryView = link
+        alert.runModal()
     }
 
     @objc func pause() {

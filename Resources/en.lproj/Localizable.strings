@@ -8,6 +8,8 @@
 "quit" = "Quit";
 "quitApp" = "Quit CmdTab";
 "settings" = "Settings…";
+"about" = "About CmdTab";
+"aboutText" = "Restores minimized windows when you switch apps with ⌘Tab. If no window appears, it asks the app to reopen.";
 "accessHelp" = "Allow CmdTab in Privacy & Security → Accessibility. CmdTab will retry automatically.";
 "openAccess" = "Open Accessibility…";
 "switching" = "Window Switching";

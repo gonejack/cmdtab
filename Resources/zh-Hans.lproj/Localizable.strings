@@ -8,6 +8,8 @@
 "quit" = "退出";
 "quitApp" = "退出 CmdTab";
 "settings" = "设置…";
+"about" = "关于 CmdTab";
+"aboutText" = "用 ⌘Tab 切换应用时恢复最小化的窗口。如果仍没有可见窗口，它会请求应用重新打开。";
 "accessHelp" = "请在「隐私与安全性 → 辅助功能」中允许 CmdTab 控制应用。授权后会自动重试。";
 "openAccess" = "打开辅助功能…";
 "switching" = "窗口切换";
