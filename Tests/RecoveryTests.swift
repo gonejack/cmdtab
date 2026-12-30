@@ -116,6 +116,36 @@ struct RecoveryTests {
         check(next([panel, edge]) == nil, "No eligible visible app")
         check(next([]) == nil, "Empty desktop")
 
+        // Quartz keeps the same window ID as Finder shrinks across displays into the Dock.
+        let dock = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let external = CGRect(x: 1512, y: -389, width: 1920, height: 1080)
+        func finder(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> VisibleWindow {
+            VisibleWindow(pid: 1, id: 10, frame: CGRect(x: x, y: y, width: width, height: height))
+        }
+        let original = finder(2022, -130, 918, 588)
+        var snapshot = WindowSnapshot()
+        snapshot.observe(original)
+        snapshot.observe(finder(1326, 138, 1370, 589))
+        snapshot.observe(finder(1213, 598, 402, 360))
+        snapshot.observe(finder(1210, 794, 105, 164))
+        guard let before = snapshot.window, let screen = before.display(in: [dock, external]) else {
+            preconditionFailure("Lost the source window during minimization")
+        }
+        check(screen == external, "A late minimize notification must use the pre-animation display")
+        let local = VisibleWindow(pid: 2, id: 20, frame: original.frame)
+        check(before.successor(in: [recent, local], on: screen, recent: [3, 2]) { _ in true } == local,
+              "Keep focus on the original display even when the most recent app is on the Dock display")
+        check(before.successor(in: [recent], on: screen, recent: [3]) { _ in true } == nil,
+              "Do not switch to the Dock display when the original display is empty")
+        snapshot.observe(nil)
+        check(snapshot.window == nil, "Clear the snapshot after the window disappears")
+        snapshot.observe(last)
+        snapshot.observe(moved)
+        snapshot.observe(moved)
+        check(snapshot.window == moved, "Follow an actual move to another display once the frame settles")
+        snapshot.observe(sibling)
+        check(snapshot.window == sibling, "Track a different focused window immediately")
+
         check(AppLanguage.system.resolved(preferences: ["en-CN", "zh-Hans-CN"]) == .english, "English first")
         check(AppLanguage.system.resolved(preferences: ["zh-Hans-CN", "en-US"]) == .chinese, "Chinese first")
         check(AppLanguage.system.resolved(preferences: ["de", "zh-Hant-TW"]) == .chinese, "Next supported language")

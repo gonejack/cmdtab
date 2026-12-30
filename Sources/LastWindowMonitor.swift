@@ -31,6 +31,23 @@ struct VisibleWindow: Equatable {
     }
 }
 
+struct WindowSnapshot {
+    private(set) var window: VisibleWindow?
+    private var lastSample: VisibleWindow?
+
+    @discardableResult
+    mutating func observe(_ front: VisibleWindow?) -> Bool {
+        // Quartz reports the moving frame on the way to the Dock. A later AX notification
+        // can restart the check mid-animation, so only adopt a new frame once it settles.
+        let settled = front == lastSample
+        if settled || front?.id != window?.id {
+            window = front
+        }
+        lastSample = front
+        return settled
+    }
+}
+
 /// Observe only the active app. Keep a pre-close snapshot because the affected window's
 /// bounds may no longer be available by the time a minimization notification arrives.
 @MainActor
@@ -38,7 +55,7 @@ final class LastWindowMonitor: NSObject {
     private var enabled = false
     private var observer: AXObserver?
     private var source: NSRunningApplication?
-    private var previous: VisibleWindow?
+    private var snapshot = WindowSnapshot()
     private var recent: [pid_t] = []
     private var pending: Task<Void, Never>?
     private let workspace = NSWorkspace.shared
@@ -75,7 +92,7 @@ final class LastWindowMonitor: NSObject {
         }
         observer = nil
         source = nil
-        previous = nil
+        snapshot = WindowSnapshot()
     }
 
     @objc private func activated(_ note: Notification) {
@@ -95,7 +112,7 @@ final class LastWindowMonitor: NSObject {
         let pid = app.processIdentifier
         recent.removeAll { $0 == pid || NSRunningApplication(processIdentifier: $0) == nil }
         recent.insert(pid, at: 0)
-        previous = Windows.visible()?.first { $0.pid == pid }
+        snapshot.observe(Windows.visible()?.first { $0.pid == pid })
         // The app may already have a window on another display while a new one is opening.
         // Refresh after activation without treating it as a dismissal.
         check(after: .activation)
@@ -126,8 +143,8 @@ final class LastWindowMonitor: NSObject {
         guard enabled, app == workspace.frontmostApplication else { return }
         if source != app { trackFrontApp() }
         if let visible = Windows.visible(),
-           previous == nil || visible.contains(where: { $0.id == previous?.id }) {
-            previous = visible.first { $0.pid == app.processIdentifier }
+           snapshot.window == nil || visible.contains(where: { $0.id == snapshot.window?.id }) {
+            snapshot.observe(visible.first { $0.pid == app.processIdentifier })
         }
         check(after: .dismissal)
     }
@@ -137,7 +154,7 @@ final class LastWindowMonitor: NSObject {
     private func check(after event: Event) {
         guard let app = source else { return }
         cancel()
-        let before = event == .activation ? nil : previous
+        let before = event == .activation ? nil : snapshot.window
         let bounds = before?.display(in: Windows.displays)
         pending = Task {
             let pid = app.processIdentifier
@@ -149,9 +166,10 @@ final class LastWindowMonitor: NSObject {
                 do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                 guard app == workspace.frontmostApplication, !app.isHidden, !app.isTerminated,
                       let visible = Windows.visible() else { return }
-                previous = visible.first { $0.pid == pid }
+                let front = visible.first { $0.pid == pid }
+                let settled = snapshot.observe(front)
                 guard let before, let bounds else {
-                    if previous != nil { return }
+                    if front != nil && settled { return }
                     continue
                 }
                 if visible.contains(where: { $0.id == before.id }) { continue }
