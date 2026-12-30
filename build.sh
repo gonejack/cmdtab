@@ -29,9 +29,18 @@ elif [[ "$#" != 0 ]]; then
     exit 2
 fi
 
+icon="Resources/CmdTab.icns"
+if [[ ! -f "$icon" || Support/DrawIcon.swift -nt "$icon" ]]; then
+    iconset="$stage/CmdTab.iconset"
+    mkdir -p "$iconset"
+    xcrun swift Support/DrawIcon.swift "$iconset"
+    iconutil -c icns "$iconset" -o "$icon"
+fi
+
 app="$stage/CmdTab.app"
 mkdir -p "$app/Contents/MacOS"
 copy_localizations "$app/Contents/Resources"
+cp "$icon" "$app/Contents/Resources/CmdTab.icns"
 cp Info.plist "$app/Contents/"
 plutil -insert LSMinimumSystemVersion -string "$target" "$app/Contents/Info.plist"
 xcrun swiftc "${flags[@]}" -O -whole-module-optimization -module-name CmdTab Sources/*.swift \

@@ -1,0 +1,100 @@
+name: Release
+run-name: Release CmdTab ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (e.g. v1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - name: Validate version tag
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
+            echo "::error::Expected a release tag like v1.0 or v1.0.1"
+            exit 1
+          }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check the tagged source and app version
+        id: source
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
+          test "$TAG" = "v$version"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Run tests
+        run: ./build.sh --test
+
+      - name: Build and verify the Apple silicon app
+        run: |
+          ./build.sh
+          cd build
+          archive="CmdTab-${TAG#v}-macOS-arm64.zip"
+          ditto -c -k --keepParent --norsrc --noextattr --noqtn CmdTab.app "$archive"
+          ditto -x -k "$archive" "$RUNNER_TEMP/verify"
+          app="$RUNNER_TEMP/verify/CmdTab.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test -x "$app/Contents/MacOS/CmdTab"
+          test -f "$app/Contents/Resources/CmdTab.icns"
+          lipo "$app/Contents/MacOS/CmdTab" -verify_arch arm64
+          shasum -a 256 "$archive" > "$archive.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: build/*.zip*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+
+      - name: Verify tag and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          version=${TAG#v}
+          archive="CmdTab-$version-macOS-arm64.zip"
+          sha256sum --check "$archive.sha256"
+          remote_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          test "$remote_commit" = "$COMMIT"
+          gh release create "$TAG" "$archive" "$archive.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --generate-notes --notes-file - <<'NOTES'
+          Download the macOS arm64 ZIP below, unzip it, and move `CmdTab.app` to Applications. CmdTab requires macOS 27.3 or later. The app is signed locally and has not been notarized by Apple.
+          NOTES
