@@ -14,6 +14,8 @@
 "restoreAll" = "Restore all minimized windows";
 "openEmpty" = "Open a window if none are visible";
 "minimizePrevious" = "Minimize the previous app’s windows";
+"focusNext" = "Switch apps when no windows remain";
+"focusNextHint" = "After closing or minimizing the last window on this display, focus the most recently used app with a visible window here.";
 "windowSwitcher" = "Show the current app’s window list";
 "minimizeHotkey" = "Minimize all windows of the current app";
 "general" = "General";

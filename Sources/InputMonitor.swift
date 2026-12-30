@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class InputMonitor {
     private let switcher = Switcher()
+    private let lastWindow = LastWindowMonitor()
     private let panel = WindowPanel()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -17,7 +18,10 @@ final class InputMonitor {
     }
 
     func start() {
-        guard !running else { return }
+        guard !running else {
+            updateFocusPreference()
+            return
+        }
         stop()
         let events: [CGEventType] = [.flagsChanged, .keyDown]
         let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
@@ -38,9 +42,15 @@ final class InputMonitor {
         self.source = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        updateFocusPreference()
+    }
+
+    func updateFocusPreference() {
+        lastWindow.setEnabled(running && Option.focusNext.enabled)
     }
 
     func stop() {
+        lastWindow.setEnabled(false)
         if let tap { CFMachPortInvalidate(tap) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil
@@ -54,6 +64,7 @@ final class InputMonitor {
         cycleWindows = []
         panel.hide()
         switcher.cancel()
+        lastWindow.cancel()
     }
 
     private func enqueue(_ work: @escaping @MainActor (InputMonitor) -> Void) {
@@ -84,11 +95,12 @@ final class InputMonitor {
                 enqueue { $0.cancel() }
                 return handled
             }
-            guard command, !flags.contains(.maskControl), code == 48 || code == 50 || code == 46,
+            guard command, !flags.contains(.maskControl), code == 48 || code == 50 || code == 46 || code == 13,
                   let app = NSWorkspace.shared.frontmostApplication else { return false }
             if code == 48 { // System ⌘Tab, including reverse and repeated steps.
                 enqueue { monitor in
                     monitor.endCycle(commit: false)
+                    monitor.lastWindow.cancel()
                     monitor.switcher.cancel()
                     if monitor.previous == nil { monitor.previous = app }
                 }
@@ -100,10 +112,17 @@ final class InputMonitor {
                 enqueue { monitor in
                     monitor.cancel()
                     if app == NSWorkspace.shared.frontmostApplication, let windows = Windows.list(app) {
+                        monitor.lastWindow.willDismissWindow(in: app)
                         Windows.minimize(windows, all: true)
                     }
                 }
                 return true
+            } else if (code == 13 || code == 46) && Option.focusNext.enabled {
+                // Observe ⌘W and ⌘M without consuming the application's shortcut.
+                enqueue { monitor in
+                    monitor.switcher.cancel()
+                    monitor.lastWindow.willDismissWindow(in: app)
+                }
             }
         default: break
         }
@@ -112,6 +131,7 @@ final class InputMonitor {
 
     private func cycle(app: NSRunningApplication, reverse: Bool, custom: Bool) {
         switcher.cancel()
+        lastWindow.cancel()
         if cycleApp != app {
             endCycle(commit: false)
             cycleApp = app

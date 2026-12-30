@@ -23,9 +23,12 @@ open build/CmdTab.app
 
 「通用」管理语言、登录启动、菜单栏图标和辅助功能权限。「窗口切换」管理窗口恢复、自动打开、最小化和快捷键开关。
 
+**本屏无窗口时切换到下一个应用** 默认关闭。开启后，最小化或用 ⌘W 关闭当前显示器上的最后一个窗口时，CmdTab 会直接激活本屏仍有可见窗口的最近使用应用。原应用若仍在运行，通常会排在系统 ⌘Tab 列表的第二位。若只关闭了一个标签页、本屏仍有该应用的窗口，或没有其他可选应用，焦点保持不变。
+
 - **⌘Tab** 切换应用。默认恢复全部最小化窗口。关闭「恢复全部最小化窗口」后，仅在没有可见窗口时恢复一个。
 - **⌘ + 反引号** 在当前应用的窗口间切换。按住 Shift 反向切换，松开 ⌘ 确认，Esc 取消。
 - **⇧⌘M** 最小化当前应用的所有窗口。
+- **⌘W** 关闭 CmdTab 设置窗口，应用继续在后台运行。
 - 从菜单栏可暂停、继续或退出。若隐藏了菜单栏图标，再次打开 CmdTab 即可返回设置。
 
 松开 ⌘ 后，CmdTab 会等待前台应用稳定，优先恢复或前置已有窗口。仍无可见窗口时，它将正在运行的应用完整路径传给 `/usr/bin/open -a`。Finder、iTerm2、钉钉及其他应用使用同一逻辑。应用自行决定显示主窗口、新建窗口或忽略请求。同一进程两秒内最多收到一次打开请求。
@@ -57,9 +60,12 @@ On first launch, click **Open Accessibility…** and allow CmdTab to control the
 
 Use **General** for language, launch at login, menu bar visibility, and Accessibility access. Use **Window Switching** to configure window restoration, reopening, minimization, and shortcuts.
 
+**Switch apps when no windows remain** is off by default. When enabled, minimizing or closing an app’s last window on the current display with ⌘W activates the most recently used app with a visible window on that display. The original app normally comes second in ⌘Tab if it’s still running. Closing just a tab, leaving another window on the same display, or having no eligible destination keeps focus where it is.
+
 - **⌘Tab** switches apps and restores all minimized windows by default. Turn off **Restore all minimized windows** to restore a single window only when none are visible.
 - **⌘ + backtick** cycles through windows of the current app. Hold Shift to reverse direction, release ⌘ to select, or press Esc to cancel.
 - **⇧⌘M** minimizes all windows of the current app.
+- **⌘W** closes the CmdTab settings window and leaves the app running in the background.
 - Use the menu bar to pause, resume, or quit. If you hide the menu bar icon, open CmdTab again to access Settings.
 
 When you release ⌘, CmdTab waits for the active app to settle and tries to restore or raise existing windows. If none appear, it passes the running app’s full path to `/usr/bin/open -a`. Finder, iTerm2, DingTalk, and other apps use the same logic. Each app decides whether to show its main window, create a window, or ignore the request. CmdTab sends at most one request per process every two seconds.

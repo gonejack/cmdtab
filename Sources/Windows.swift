@@ -44,11 +44,13 @@ struct AppWindow {
     private enum ReadError: Error { case unavailable }
     let element: AXUIElement
     let title: String
+    let frame: CGRect?
     let minimized: Bool
     let focused: Bool
 
     init?(_ element: AXUIElement, focused: AXUIElement?) throws {
-        let keys = [kAXRoleAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, kAXSizeAttribute, kAXTitleAttribute]
+        let keys = [kAXRoleAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, kAXSizeAttribute,
+                    kAXTitleAttribute, kAXPositionAttribute]
         var raw: CFArray?
         AXUIElementSetMessagingTimeout(element, 0.15)
         let result = AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &raw)
@@ -63,6 +65,13 @@ struct AppWindow {
         minimized = fields[2] as? Bool ?? false
         guard WindowFilter.isWindow(role: role, subrole: fields[1] as? String,
                                     size: size, minimized: minimized) else { return nil }
+        var origin = CGPoint.zero
+        if let size, CFGetTypeID(fields[5]) == AXValueGetTypeID(),
+           AXValueGetValue(fields[5] as! AXValue, .cgPoint, &origin) {
+            frame = CGRect(origin: origin, size: size)
+        } else {
+            frame = nil
+        }
         self.element = element
         title = fields[4] as? String ?? ""
         self.focused = focused.map { CFEqual(element, $0) } ?? false
@@ -96,15 +105,32 @@ enum Windows {
     }
 
     static func onScreen(_ app: NSRunningApplication) -> Bool? {
+        visible()?.contains { $0.pid == app.processIdentifier }
+    }
+
+    // Quartz returns front-to-back order and only windows on the currently visible Spaces.
+    static func visible() -> [VisibleWindow]? {
         guard let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]] else { return nil }
-        return entries.contains { entry in
-            guard entry[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier,
+        return entries.compactMap { entry in
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  let id = entry[kCGWindowNumber as String] as? CGWindowID,
                   entry[kCGWindowLayer as String] as? Int == 0,
                   (entry[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0.05,
                   let bounds = entry[kCGWindowBounds as String] as? [String: CGFloat],
-                  let width = bounds["Width"], let height = bounds["Height"] else { return false }
-            return WindowFilter.usable(CGSize(width: width, height: height))
+                  let x = bounds["X"], let y = bounds["Y"],
+                  let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+            let frame = CGRect(x: x, y: y, width: width, height: height)
+            guard WindowFilter.usable(frame.size) else { return nil }
+            return VisibleWindow(pid: pid, id: id, frame: frame)
+        }
+    }
+
+    static var displays: [CGRect] {
+        NSScreen.screens.compactMap { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            else { return nil }
+            return CGDisplayBounds(id)
         }
     }
 

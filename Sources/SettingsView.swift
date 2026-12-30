@@ -28,6 +28,10 @@ final class SettingsWindow: NSWindowController, NSToolbarDelegate {
         toolbar.displayMode = .iconAndLabel
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
+        // This menu bar app has no File → Close menu item to provide ⌘W.
+        let closeButton = window.standardWindowButton(.closeButton)
+        closeButton?.keyEquivalent = "w"
+        closeButton?.keyEquivalentModifierMask = .command
         display(.general)
         window.center()
     }
@@ -129,6 +133,7 @@ private struct SettingsView: View {
     let pane: Pane
     let resize: (CGFloat) -> Void
     @AppStorage(Option.menuBar.rawValue) private var menuBar = true
+    @AppStorage(Option.focusNext.rawValue) private var focusNext = false
     private var strings: Strings { app.strings }
 
     var body: some View {
@@ -195,6 +200,9 @@ private struct SettingsView: View {
             Setting(strings["restoreAll"], .restoreAll, shortcut: "⌘Tab")
             Setting(strings["openEmpty"], .openEmpty)
             Setting(strings["minimizePrevious"], .minimizePrevious)
+            Toggle(strings["focusNext"], isOn: $focusNext)
+                .onChange(of: focusNext) { app.updateFocusPreference() }
+                .help(strings["focusNextHint"])
             Setting(strings["windowSwitcher"], .windowSwitcher, shortcut: "⌘`")
             Setting(strings["minimizeHotkey"], .minimizeHotkey, shortcut: "⇧⌘M")
         }

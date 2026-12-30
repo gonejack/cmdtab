@@ -45,6 +45,26 @@ final class Switcher {
         pending = Task { await reveal(app) }
     }
 
+    /// Activate only the final destination, leaving the old app immediately behind it in ⌘Tab.
+    static func focus(_ target: VisibleWindow, replacing source: NSRunningApplication, on display: CGRect) {
+        guard let app = NSRunningApplication(processIdentifier: target.pid), app != source else { return }
+        let window = Windows.list(app)?.first { window in
+            guard !window.minimized, let frame = window.frame else { return false }
+            return abs(frame.minX - target.frame.minX) < 2 && abs(frame.minY - target.frame.minY) < 2
+                && abs(frame.width - target.frame.width) < 2 && abs(frame.height - target.frame.height) < 2
+        }
+        // AX queries can take time. Check both ends again before changing focus.
+        guard !Task.isCancelled, Option.focusNext.enabled, !Option.paused.enabled,
+              !app.isHidden, !app.isTerminated, !source.isHidden,
+              let visible = Windows.visible(), visible.contains(target),
+              !visible.contains(where: { $0.pid == source.processIdentifier && $0.isVisible(on: display) }),
+              NSWorkspace.shared.frontmostApplication == source else { return }
+        window?.raise()
+        if !app.activate(), Access.allowed(for: app.bundleIdentifier) {
+            AXUIElement.application(app).set(kAXFrontmostAttribute, kCFBooleanTrue)
+        }
+    }
+
     private func current(_ app: NSRunningApplication) -> Bool {
         !Task.isCancelled && !app.isTerminated && app == NSWorkspace.shared.frontmostApplication
     }

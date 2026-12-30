@@ -75,6 +75,32 @@ struct RecoveryTests {
         check(SettingsWindow.reposition(settings, in: otherDisplay) == NSPoint(x: -1146, y: 235),
               "Bring settings to the display containing the status menu")
 
+        check(!Option.focusNext.initial, "Automatic focus transfer is opt-in")
+        let last = VisibleWindow(pid: 1, id: 10, frame: settings)
+        let sibling = VisibleWindow(pid: 1, id: 11, frame: settings.offsetBy(dx: 300, dy: 0))
+        let remoteSibling = VisibleWindow(pid: 1, id: 12, frame: settings.offsetBy(dx: -700, dy: 0))
+        let across = VisibleWindow(pid: 1, id: 13, frame: settings.offsetBy(dx: -375, dy: 0))
+        let edge = VisibleWindow(pid: 2, id: 20, frame: settings.offsetBy(dx: -472, dy: 0))
+        let recent = VisibleWindow(pid: 3, id: 30, frame: settings)
+        let front = VisibleWindow(pid: 4, id: 40, frame: settings)
+        let panel = VisibleWindow(pid: 5, id: 50, frame: settings)
+        let moved = VisibleWindow(pid: 1, id: 10, frame: remoteSibling.frame)
+        check(last.display(in: [otherDisplay, display]) == display, "Use the source window's display")
+        check(across.display(in: [display, otherDisplay]) == otherDisplay, "Use the largest overlap")
+        check(!edge.isVisible(on: display), "Touching the display edge is not visible")
+        func next(_ windows: [VisibleWindow], history: [pid_t] = [1, 5, 2, 3, 4]) -> VisibleWindow? {
+            last.successor(in: windows, on: display, recent: history) { $0 != panel.pid }
+        }
+        check(next([last, front]) == nil, "Closing one tab or cancelling closure keeps focus")
+        check(next([moved, front]) == nil, "Moving a window does not transfer focus")
+        check(next([sibling, recent]) == nil, "A second window remains on this display")
+        check(next([remoteSibling, recent]) == recent, "A window on another display does not block transfer")
+        check(next([front, panel, edge, recent]) == recent, "Skip non-apps and other screens in recent order")
+        check(next([recent, front], history: [1, 4, 3]) == front, "Use most recently activated visible app")
+        check(next([edge, front, recent], history: []) == front, "Fall back to front-to-back order")
+        check(next([panel, edge]) == nil, "No eligible visible app")
+        check(next([]) == nil, "Empty desktop")
+
         check(AppLanguage.system.resolved(preferences: ["en-CN", "zh-Hans-CN"]) == .english, "English first")
         check(AppLanguage.system.resolved(preferences: ["zh-Hans-CN", "en-US"]) == .chinese, "Chinese first")
         check(AppLanguage.system.resolved(preferences: ["de", "zh-Hant-TW"]) == .chinese, "Next supported language")

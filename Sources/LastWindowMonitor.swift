@@ -1,0 +1,167 @@
+import AppKit
+
+struct VisibleWindow: Equatable {
+    let pid: pid_t
+    let id: CGWindowID
+    let frame: CGRect
+
+    func isVisible(on screen: CGRect) -> Bool {
+        !frame.intersection(screen).isEmpty
+    }
+
+    func display(in displays: [CGRect]) -> CGRect? {
+        func area(_ display: CGRect) -> CGFloat {
+            let overlap = frame.intersection(display)
+            return overlap.isNull ? 0 : overlap.width * overlap.height
+        }
+        guard let screen = displays.max(by: { area($0) < area($1) }), area(screen) > 0 else { return nil }
+        return screen
+    }
+
+    /// The original window must have disappeared, not just moved or lost focus.
+    func successor(in visible: [VisibleWindow], on screen: CGRect, recent: [pid_t],
+                   eligible: (pid_t) -> Bool) -> VisibleWindow? {
+        guard !visible.contains(where: { $0.id == id || ($0.pid == pid && $0.isVisible(on: screen)) })
+        else { return nil }
+        let candidates = visible.filter { $0.isVisible(on: screen) && eligible($0.pid) }
+        for pid in recent {
+            if let window = candidates.first(where: { $0.pid == pid }) { return window }
+        }
+        return candidates.first
+    }
+}
+
+/// Observe only the active app. Keep a pre-close snapshot because the affected window's
+/// bounds may no longer be available by the time a minimization notification arrives.
+@MainActor
+final class LastWindowMonitor: NSObject {
+    private var enabled = false
+    private var observer: AXObserver?
+    private var source: NSRunningApplication?
+    private var previous: VisibleWindow?
+    private var recent: [pid_t] = []
+    private var pending: Task<Void, Never>?
+    private let workspace = NSWorkspace.shared
+
+    func setEnabled(_ value: Bool) {
+        guard value != enabled else { return }
+        enabled = value
+        if value {
+            let center = workspace.notificationCenter
+            center.addObserver(self, selector: #selector(activated(_:)),
+                               name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            center.addObserver(self, selector: #selector(trackFrontApp),
+                               name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(trackFrontApp),
+                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            trackFrontApp()
+        } else {
+            workspace.notificationCenter.removeObserver(self)
+            NotificationCenter.default.removeObserver(self)
+            detach()
+            recent.removeAll()
+        }
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+
+    private func detach() {
+        cancel()
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        source = nil
+        previous = nil
+    }
+
+    @objc private func activated(_ note: Notification) {
+        // frontmostApplication can still refer to the old process inside this notification.
+        track(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+    }
+
+    @objc private func trackFrontApp() {
+        track(workspace.frontmostApplication)
+    }
+
+    private func track(_ app: NSRunningApplication?) {
+        detach()
+        guard enabled, let app, app.activationPolicy == .regular,
+              app != .current else { return }
+        source = app
+        let pid = app.processIdentifier
+        recent.removeAll { $0 == pid || NSRunningApplication(processIdentifier: $0) == nil }
+        recent.insert(pid, at: 0)
+        previous = Windows.visible()?.first { $0.pid == pid }
+        // The app may already have a window on another display while a new one is opening.
+        // Refresh after activation without treating it as a dismissal.
+        check(after: .activation)
+
+        guard Access.allowed(for: app.bundleIdentifier) else { return }
+        var created: AXObserver?
+        let callback: AXObserverCallback = { _, _, event, context in
+            guard let context else { return }
+            let monitor = Unmanaged<LastWindowMonitor>.fromOpaque(context).takeUnretainedValue()
+            let minimized = event as String == kAXWindowMiniaturizedNotification
+            MainActor.assumeIsolated { monitor.check(after: minimized ? .dismissal : .windowChange) }
+        }
+        guard AXObserverCreate(pid, callback, &created) == .success, let created else { return }
+        observer = created
+        let root = AXUIElement.application(app)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for event in [kAXWindowMiniaturizedNotification, kAXFocusedWindowChangedNotification,
+                      kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
+                      kAXWindowDeminiaturizedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification] {
+            let result = AXObserverAddNotification(created, root, event as CFString, context)
+            if result == .cannotComplete || result == .apiDisabled { break }
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
+    }
+
+    // Also cover apps that omit AX notifications for ⌘W or ⌘M.
+    func willDismissWindow(in app: NSRunningApplication) {
+        guard enabled, app == workspace.frontmostApplication else { return }
+        if source != app { trackFrontApp() }
+        if let visible = Windows.visible(),
+           previous == nil || visible.contains(where: { $0.id == previous?.id }) {
+            previous = visible.first { $0.pid == app.processIdentifier }
+        }
+        check(after: .dismissal)
+    }
+
+    private enum Event { case activation, windowChange, dismissal }
+
+    private func check(after event: Event) {
+        guard let app = source else { return }
+        cancel()
+        let before = event == .activation ? nil : previous
+        let bounds = before?.display(in: Windows.displays)
+        pending = Task {
+            let pid = app.processIdentifier
+            let delays: [Int]
+            if before == nil { delays = [180, 300, 400] }
+            else if event == .dismissal { delays = [100, 120, 200, 250] }
+            else { delays = [120, 200, 180] }
+            for delay in delays {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard app == workspace.frontmostApplication, !app.isHidden, !app.isTerminated,
+                      let visible = Windows.visible() else { return }
+                previous = visible.first { $0.pid == pid }
+                guard let before, let bounds else {
+                    if previous != nil { return }
+                    continue
+                }
+                if visible.contains(where: { $0.id == before.id }) { continue }
+                let target = before.successor(in: visible, on: bounds, recent: recent) { candidate in
+                    guard let app = NSRunningApplication(processIdentifier: candidate) else { return false }
+                    return app != .current && app.activationPolicy == .regular && !app.isHidden && !app.isTerminated
+                }
+                if let target { Switcher.focus(target, replacing: app, on: bounds) }
+                return
+            }
+        }
+    }
+}

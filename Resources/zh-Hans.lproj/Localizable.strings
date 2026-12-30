@@ -14,6 +14,8 @@
 "restoreAll" = "恢复全部最小化窗口";
 "openEmpty" = "无可见窗口时自动打开窗口";
 "minimizePrevious" = "最小化上一个应用的窗口";
+"focusNext" = "本屏无窗口时切换到下一个应用";
+"focusNextHint" = "关闭或最小化本屏最后一个窗口后，切换到本屏仍有可见窗口的最近使用应用。";
 "windowSwitcher" = "显示当前应用的窗口列表";
 "minimizeHotkey" = "最小化当前应用的所有窗口";
 "general" = "通用";

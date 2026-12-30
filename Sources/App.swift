@@ -75,6 +75,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
         item?.isVisible = visible
     }
 
+    func updateFocusPreference() {
+        monitor.updateFocusPreference()
+    }
+
     @objc private func systemLanguageChanged() {
         if language == .system { updateLanguage() }
     }
