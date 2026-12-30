@@ -48,6 +48,14 @@ jobs:
           test "$TAG" = "v$version"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Select the macOS 27.3 toolchain
+        run: |
+          if [[ -d /Applications/Xcode_27.3.app ]]; then
+            sudo xcode-select -s /Applications/Xcode_27.3.app
+          fi
+          xcode-select -p
+          xcrun --sdk macosx --show-sdk-version
+
       - name: Run tests
         run: ./build.sh --test
 
