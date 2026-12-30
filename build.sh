@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
-target="27.3"
+target="27.0"
 flags=(-sdk "$sdk" -target "$(uname -m)-apple-macosx$target" -swift-version 6
        -strict-concurrency=complete -parse-as-library)
 

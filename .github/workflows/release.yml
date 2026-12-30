@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       commit: ${{ steps.source.outputs.commit }}
+      minimum_macos: ${{ steps.package.outputs.minimum_macos }}
     steps:
       - name: Validate version tag
         shell: bash
@@ -48,18 +49,20 @@ jobs:
           test "$TAG" = "v$version"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Select the macOS 27.3 toolchain
+      - name: Select the macOS 27.3 SDK and report the runner version
         run: |
           if [[ -d /Applications/Xcode_27.3.app ]]; then
             sudo xcode-select -s /Applications/Xcode_27.3.app
           fi
-          xcode-select -p
+          sw_vers -productVersion
+          xcodebuild -version
           xcrun --sdk macosx --show-sdk-version
 
       - name: Run tests
         run: ./build.sh --test
 
       - name: Build and verify the Apple silicon app
+        id: package
         run: |
           ./build.sh
           cd build
@@ -71,6 +74,8 @@ jobs:
           test -x "$app/Contents/MacOS/CmdTab"
           test -f "$app/Contents/Resources/CmdTab.icns"
           lipo "$app/Contents/MacOS/CmdTab" -verify_arch arm64
+          minimum_macos=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+          echo "minimum_macos=$minimum_macos" >> "$GITHUB_OUTPUT"
           shasum -a 256 "$archive" > "$archive.sha256"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -95,6 +100,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.build.outputs.commit }}
+          NOTES: >-
+            Download the macOS arm64 ZIP below, unzip it, and move `CmdTab.app` to Applications.
+            CmdTab requires macOS ${{ needs.build.outputs.minimum_macos }} or later.
+            The app is signed locally and has not been notarized by Apple.
         run: |
           version=${TAG#v}
           archive="CmdTab-$version-macOS-arm64.zip"
@@ -103,6 +112,4 @@ jobs:
           test "$remote_commit" = "$COMMIT"
           gh release create "$TAG" "$archive" "$archive.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
-            --generate-notes --notes-file - <<'NOTES'
-          Download the macOS arm64 ZIP below, unzip it, and move `CmdTab.app` to Applications. CmdTab requires macOS 27.3 or later. The app is signed locally and has not been notarized by Apple.
-          NOTES
+            --generate-notes --notes "$NOTES"

@@ -6,12 +6,12 @@
 <h1 align="center">CmdTab</h1>
 
 <p align="center">
-  CmdTab restores minimized windows when you switch apps with ⌘Tab. If no window appears, it asks the app to reopen using <code>open -a</code>. It lives in the menu bar and runs on macOS 27.3 or later. It uses Swift, AppKit, and ApplicationServices with no third-party dependencies.
+  CmdTab restores minimized windows when you switch apps with ⌘Tab. If no window appears, it asks the app to reopen using <code>open -a</code>. It lives in the menu bar and runs on macOS 27.0 or later. It uses Swift, AppKit, and ApplicationServices with no third-party dependencies.
 </p>
 
 <p align="center">
   <a href="https://github.com/gonejack/cmdtab/releases/latest"><img src="https://img.shields.io/github/v/release/gonejack/cmdtab?style=flat-square" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/macOS-27.3%2B-black?style=flat-square&amp;logo=apple" alt="macOS 27.3 or later">
+  <img src="https://img.shields.io/badge/macOS-27.0%2B-black?style=flat-square&amp;logo=apple" alt="macOS 27.0 or later">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-blue?style=flat-square" alt="Apple Silicon (arm64)">
 </p>
 
@@ -88,7 +88,7 @@ This builds and opens `build/CmdTab.app`. See [Build and test](#build-and-test) 
 ## Usage
 
 1. Open `CmdTab.app`. CmdTab has no Dock icon; click the menu bar icon. If you hide the menu bar icon, open CmdTab again to return to Settings.
-2. On first launch, click **Open Accessibility…** and allow CmdTab to control the apps you use in **System Settings › Privacy & Security › Accessibility**. CmdTab checks access every three seconds and retries automatically.
+2. On first launch, click **Open Accessibility…** and enable CmdTab in **System Settings › Privacy & Security › Accessibility**. On macOS 27.3 or later, you can grant access to individual apps. CmdTab checks access every three seconds and retries automatically.
 3. Switch apps with **⌘Tab**. CmdTab restores minimized windows after the destination app comes forward.
 4. Use the menu bar icon to pause, resume, or quit, or choose **Settings…**.
 5. Press **⌘W** to close the Settings window; CmdTab keeps running in the background.
@@ -121,14 +121,14 @@ The menu bar icon shows the current status, and the menu lets you toggle window 
 - **Running**: the overlapping-windows icon is shown and shortcuts are active.
 - **Paused**: the pause icon is shown and shortcuts are paused until you choose **Resume**.
 - **Accessibility access required**: the warning icon is shown and CmdTab cannot read or move windows until access is granted.
-- **Access granted for some apps only**: CmdTab can control only the apps allowed in Accessibility settings.
+- **Access granted for some apps only** (macOS 27.3 or later): CmdTab can control only the apps allowed in Accessibility settings.
 - **Keyboard shortcuts unavailable**: the keyboard event listener is not active.
 
 The menu also includes **Restore all minimized windows** and **Open a window if none are visible**, **Pause** or **Resume**, **Settings…** (⌘,), **About CmdTab**, and **Quit CmdTab** (⌘Q).
 
 ## Requirements
 
-- macOS 27.3 or later
+- macOS 27.0 or later
 - Apple Silicon (arm64)
 - Xcode or the Command Line Tools with the macOS 27.3 SDK or later (only needed to build from source)
 

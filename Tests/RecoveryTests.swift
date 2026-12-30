@@ -1,3 +1,4 @@
+@preconcurrency import ApplicationServices
 import AppKit
 
 @main
@@ -7,6 +8,20 @@ struct RecoveryTests {
         func check(_ condition: Bool, _ message: String) {
             precondition(condition, message)
             count += 1
+        }
+
+        let request = Access.options(for: nil, prompt: true)
+        let query = Access.options(for: "com.apple.finder", prompt: false)
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        check(request[promptKey] as? Bool == true && query[promptKey] as? Bool == false,
+              "Only explicit requests prompt for Accessibility access")
+        if #available(macOS 27.3, *) {
+            let targetKey = kAXTrustedCheckOptionTargetBundleIdentifier as String
+            check(request[targetKey] as? String == kAXTrustedCheckTargetAllApplications as String,
+                  "Request access to all apps")
+            check(query[targetKey] as? String == "com.apple.finder", "Check access to the target app")
+        } else {
+            check(request.count == 1 && query.count == 1, "Older systems use global Accessibility access")
         }
 
         let normal = CGSize(width: 850, height: 609)

@@ -3,11 +3,18 @@ import AppKit
 
 enum Access {
     static func allowed(for id: String? = nil, prompt: Bool = false) -> Bool {
-        let options: [String: Any] = [
-            kAXTrustedCheckOptionTargetBundleIdentifier as String: id ?? (kAXTrustedCheckTargetAllApplications as String),
+        AXIsProcessTrustedWithOptions(options(for: id, prompt: prompt) as CFDictionary)
+    }
+
+    static func options(for id: String?, prompt: Bool) -> [String: Any] {
+        var options: [String: Any] = [
             kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: prompt
         ]
-        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+        if #available(macOS 27.3, *) {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier as String] =
+                id ?? (kAXTrustedCheckTargetAllApplications as String)
+        }
+        return options
     }
 }
 

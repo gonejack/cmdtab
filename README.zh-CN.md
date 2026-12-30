@@ -6,12 +6,12 @@
 <h1 align="center">CmdTab</h1>
 
 <p align="center">
-  CmdTab 在您用 ⌘Tab 切换应用时恢复最小化的窗口。如果仍没有可见窗口，它会通过 <code>open -a</code> 请求应用重新打开。它常驻菜单栏，支持 macOS 27.3 及以上版本，使用 Swift、AppKit 和 ApplicationServices 构建，没有第三方依赖。
+  CmdTab 在您用 ⌘Tab 切换应用时恢复最小化的窗口。如果仍没有可见窗口，它会通过 <code>open -a</code> 请求应用重新打开。它常驻菜单栏，支持 macOS 27.0 及以上版本，使用 Swift、AppKit 和 ApplicationServices 构建，没有第三方依赖。
 </p>
 
 <p align="center">
   <a href="https://github.com/gonejack/cmdtab/releases/latest"><img src="https://img.shields.io/github/v/release/gonejack/cmdtab?style=flat-square" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/macOS-27.3%2B-black?style=flat-square&amp;logo=apple" alt="macOS 27.3 或更高版本">
+  <img src="https://img.shields.io/badge/macOS-27.0%2B-black?style=flat-square&amp;logo=apple" alt="macOS 27.0 或更高版本">
   <img src="https://img.shields.io/badge/Apple%20Silicon-arm64-blue?style=flat-square" alt="Apple Silicon (arm64)">
 </p>
 
@@ -88,7 +88,7 @@ open build/CmdTab.app
 ## 使用方法
 
 1. 打开 `CmdTab.app`。CmdTab 没有 Dock 图标；点击菜单栏图标。如果隐藏了菜单栏图标，再次打开 CmdTab 即可返回设置。
-2. 首次启动时，点**打开辅助功能…**，在**系统设置 › 隐私与安全性 › 辅助功能**中允许 CmdTab 控制目标应用。CmdTab 每 3 秒检查一次授权状态，并会自动重试。
+2. 首次启动时，点**打开辅助功能…**，在**系统设置 › 隐私与安全性 › 辅助功能**中启用 CmdTab。macOS 27.3 及以上版本支持按应用授权。CmdTab 每 3 秒检查一次授权状态，并会自动重试。
 3. 使用 **⌘Tab** 切换应用。目标应用前置后，CmdTab 会恢复其最小化窗口。
 4. 通过菜单栏图标暂停、继续或退出，或选择**设置…**。
 5. 按 **⌘W** 关闭设置窗口；CmdTab 会继续在后台运行。
@@ -121,14 +121,14 @@ open build/CmdTab.app
 - **正在运行**：显示重叠窗口图标，快捷键已生效。
 - **已暂停**：显示暂停图标，快捷键暂停，直到选择**继续运行**。
 - **需要辅助功能权限**：显示警告图标，CmdTab 无法读取或移动窗口，直到授予权限。
-- **仅部分应用已授权**：CmdTab 只能控制辅助功能设置中已允许的应用。
+- **仅部分应用已授权**（macOS 27.3 及以上版本）：CmdTab 只能控制辅助功能设置中已允许的应用。
 - **无法监听快捷键**：键盘事件监听不可用。
 
 菜单还包括**恢复全部最小化窗口**和**无可见窗口时自动打开窗口**、**暂停**或**继续运行**、**设置…**（⌘,）、**关于 CmdTab** 以及**退出 CmdTab**（⌘Q）。
 
 ## 系统要求
 
-- macOS 27.3 或更高版本
+- macOS 27.0 或更高版本
 - Apple Silicon (arm64)
 - Xcode 或带 macOS 27.3 或更新 SDK 的 Command Line Tools（仅在从源码构建时需要）
 
