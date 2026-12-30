@@ -112,15 +112,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, Obse
     }
 
     private func updateStatusItem() {
-        let symbol: String
-        switch status {
-        case .ready: symbol = "rectangle.on.rectangle"
-        case .paused: symbol = "pause.circle"
-        default: symbol = "exclamationmark.triangle"
-        }
         if item?.button?.toolTip != "CmdTab · \(statusTitle)" {
             item?.button?.toolTip = "CmdTab · \(statusTitle)"
-            item?.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "CmdTab")
+            switch status {
+            case .ready:
+                item?.button?.image = MenuBarIcon.ready
+            case .paused:
+                item?.button?.image = MenuBarIcon.paused
+            default:
+                item?.button?.image = MenuBarIcon.warning
+            }
         }
     }
 
