@@ -199,6 +199,8 @@ private struct SettingsView: View {
         VStack(alignment: .leading, spacing: 9) {
             Setting(strings["restoreAll"], .restoreAll, shortcut: "⌘Tab")
             Setting(strings["openEmpty"], .openEmpty)
+            Setting(strings["moveToDisplay"], .moveToDisplay)
+                .help(strings["moveToDisplayHint"])
             Setting(strings["minimizePrevious"], .minimizePrevious)
             Toggle(strings["focusNext"], isOn: $focusNext)
                 .onChange(of: focusNext) { app.updateFocusPreference() }

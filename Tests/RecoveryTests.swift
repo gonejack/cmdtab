@@ -116,13 +116,97 @@ struct RecoveryTests {
         check(next([panel, edge]) == nil, "No eligible visible app")
         check(next([]) == nil, "Empty desktop")
 
-        // Quartz keeps the same window ID as Finder shrinks across displays into the Dock.
         let dock = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let external = CGRect(x: 1512, y: -389, width: 1920, height: 1080)
+        check(!Option.moveToDisplay.initial, "Moving windows across displays is opt-in")
+        let placement = WindowPlacement(bounds: dock, frame: dock,
+                                        visibleFrame: CGRect(x: 0, y: 78, width: 1512, height: 871))
+        check(placement.target(in: []) == nil, "Nothing to move when no windows are visible")
+        check(placement.target(in: [remoteSibling, last]) == nil, "Keep a local window behind a remote one")
+        check(placement.target(in: [across]) == nil, "Leave a window spanning both displays in place")
+        check(placement.target(in: [edge]) == edge, "A window touching the edge is still on the other display")
+        check(placement.target(in: [remoteSibling, moved]) == remoteSibling, "Move only the frontmost window")
+        check(placement.origin(for: normal) == CGPoint(x: 331, y: 164), "Center between the menu bar and Dock")
+        check(placement.origin(for: external.size) == CGPoint(x: 0, y: 33), "Keep an oversized title bar accessible")
+        let raisedDisplay = WindowPlacement(bounds: external,
+                                            frame: CGRect(x: 1512, y: 291, width: 1920, height: 1080),
+                                            visibleFrame: CGRect(x: 1572, y: 291, width: 1860, height: 1050))
+        check(raisedDisplay.origin(for: CGSize(width: 900, height: 600)) == CGPoint(x: 2052, y: -134),
+              "Convert a raised display with a left Dock to AX coordinates")
+        check(raisedDisplay.target(in: [last]) == last, "Move from primary to secondary too")
+
+        // Move to Next Display in Raycast 2.18.1, measured in points on 2x and 1x screens.
+        let laptopArea = CGSize(width: 1512, height: 871)
+        let monitorArea = CGSize(width: 1920, height: 1050)
+        let monitor = WindowPlacement(bounds: external,
+                                      frame: CGRect(x: 1512, y: 291, width: 1920, height: 1080),
+                                      visibleFrame: CGRect(origin: CGPoint(x: 1512, y: 291), size: monitorArea))
+        let sample = CGSize(width: 800, height: 600)
+        check(monitor.size(for: sample, from: laptopArea) == CGSize(width: 1016, height: 723),
+              "Scale width and height independently on the larger screen")
+        check(placement.size(for: sample, from: monitorArea) == CGSize(width: 630, height: 498),
+              "Shrink even if the original window would fit on the smaller screen")
+        check(placement.size(for: monitorArea, from: monitorArea) == laptopArea, "Maximized on smaller display")
+        check(monitor.size(for: laptopArea, from: laptopArea) == monitorArea, "Maximized on larger display")
+        check(placement.size(for: CGSize(width: 960, height: 1050), from: monitorArea)
+              == CGSize(width: 756, height: 871), "A half-width window stays half-width")
+        check(placement.size(for: CGSize(width: 1750, height: 700), from: monitorArea)
+              == CGSize(width: 1378, height: 581), "Round the scaled size to whole points")
+        for (app, outer, inner) in [
+            ("Finder", CGSize(width: 918, height: 588), CGSize(width: 723, height: 488)),
+            ("QQ", CGSize(width: 1041, height: 712), CGSize(width: 820, height: 591))
+        ] {
+            check(placement.size(for: outer, from: monitorArea) == inner, "\(app) moved to built-in display")
+            check(monitor.size(for: inner, from: laptopArea) == outer, "\(app) moved back to external display")
+        }
+        check(placement.origin(for: CGSize(width: 756, height: 871)) == CGPoint(x: 378, y: 33),
+              "Keep the scaled window centered even if it was against an edge")
+        check(placement.size(for: sample, from: laptopArea) == sample, "Equal work areas preserve size")
+        check(placement.size(for: external.size, from: laptopArea) == laptopArea, "Cap oversized windows")
+        check(placement.size(for: sample, from: .zero) == nil, "Ignore a missing source work area")
+
         func finder(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> VisibleWindow {
             VisibleWindow(pid: 1, id: 10, frame: CGRect(x: x, y: y, width: width, height: height))
         }
         let original = finder(2022, -130, 918, 588)
+        let suite = "local.cmdtab.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var history = WindowSizeHistory(defaults: defaults)
+        let screens = [(id: "laptop", bounds: dock), (id: "monitor", bounds: external)]
+        let second = VisibleWindow(pid: 1, id: 11, frame: CGRect(x: 1650, y: -280, width: 1030, height: 700))
+        let leaving = WindowSizeHistory.snapshot([original, second], displays: screens)
+        check(history.size(for: original, on: "monitor") == nil, "Capturing a cancelled switch saves nothing")
+        history.record(leaving)
+        check(history.size(for: second, on: "monitor") == second.frame.size, "Remember each outgoing window")
+        check(history.size(for: original, on: "laptop") == nil, "No record on an unvisited display")
+        check(history.size(for: VisibleWindow(pid: 2, id: original.id, frame: original.frame), on: "monitor") == nil,
+              "Do not reuse another process's size")
+        let adjusted = finder(140, 130, 1110, 720)
+        history.record(WindowSizeHistory.snapshot([adjusted], displays: screens))
+        let prior = history.size(for: adjusted, on: "monitor")
+        check(monitor.size(for: adjusted.frame.size, from: laptopArea, remembered: prior) == original.frame.size,
+              "Restore the monitor's size ahead of proportional scaling")
+        check(placement.size(for: original.frame.size, from: monitorArea,
+                             remembered: history.size(for: original, on: "laptop")) == adjusted.frame.size,
+              "Remember the manually adjusted size on the laptop independently")
+        let changed = finder(200, 125, 940, 610)
+        history.record(WindowSizeHistory.snapshot([changed], displays: screens))
+        let reloaded = WindowSizeHistory(defaults: defaults)
+        check(reloaded.size(for: original, on: "laptop") == changed.frame.size, "Keep the last size across CmdTab restarts")
+        check(reloaded.size(for: original, on: "monitor") == original.frame.size, "Keep the other display's record")
+        check(placement.size(for: normal, from: monitorArea, remembered: CGSize(width: 1800, height: 700))
+              == CGSize(width: 1512, height: 700), "Limit saved sizes to the current work area")
+        check(placement.size(for: sample, from: monitorArea, remembered: .zero)
+              == placement.size(for: sample, from: monitorArea), "Ignore invalid saved sizes")
+        let spanning = finder(1250, 55, 900, 500)
+        history.record(WindowSizeHistory.snapshot([spanning], displays: screens))
+        check(history.size(for: spanning, on: "monitor") == spanning.frame.size,
+              "Associate a spanning window with the display containing the largest part")
+        check(WindowSizeHistory.snapshot([finder(0, 0, 1512, 982), finder(-900, -400, 800, 600)],
+                                         displays: screens).isEmpty, "Ignore full-screen and off-display frames")
+
+        // Quartz keeps the same window ID as Finder shrinks across displays into the Dock.
         var snapshot = WindowSnapshot()
         snapshot.observe(original)
         snapshot.observe(finder(1326, 138, 1370, 589))

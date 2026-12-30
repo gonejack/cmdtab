@@ -7,7 +7,7 @@ final class InputMonitor {
     private let panel = WindowPanel()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    private var previous: NSRunningApplication?
+    private var previous: Switcher.Source?
     private var cycleApp: NSRunningApplication?
     private var cycleWindows: [AppWindow] = []
     private var selection = 0
@@ -98,11 +98,14 @@ final class InputMonitor {
             guard command, !flags.contains(.maskControl), code == 48 || code == 50 || code == 46 || code == 13,
                   let app = NSWorkspace.shared.frontmostApplication else { return false }
             if code == 48 { // System ⌘Tab, including reverse and repeated steps.
+                let point = Option.moveToDisplay.enabled ? NSEvent.mouseLocation : nil
                 enqueue { monitor in
                     monitor.endCycle(commit: false)
                     monitor.lastWindow.cancel()
                     monitor.switcher.cancel()
-                    if monitor.previous == nil { monitor.previous = app }
+                    if monitor.previous == nil {
+                        monitor.previous = Switcher.Source(app: app, point: point)
+                    }
                 }
             } else if code == 50, previous == nil, !flags.contains(.maskAlternate), app != .current {
                 let custom = Option.windowSwitcher.enabled

@@ -15,6 +15,8 @@
 "switching" = "Window Switching";
 "restoreAll" = "Restore all minimized windows";
 "openEmpty" = "Open a window if none are visible";
+"moveToDisplay" = "Bring a window to this display if needed";
+"moveToDisplayHint" = "When you switch away with ⌘Tab, remember each window’s size on its display. If the next app has no visible window on the pointer’s display, move its frontmost window there and center it. Restore its last size on that display, or scale it to fit if there’s no record.";
 "minimizePrevious" = "Minimize the previous app’s windows";
 "focusNext" = "Switch apps when no windows remain";
 "focusNextHint" = "After closing or minimizing the last window on this display, focus the most recently used app with a visible window here.";

@@ -23,7 +23,7 @@
 
 <p align="center">
   <img src="Docs/settings-general.png" width="372" alt="General settings with language, open at login, menu bar visibility, status, pause, and quit controls.">
-  <img src="Docs/settings-switching.png" width="372" alt="Window Switching settings with window restoration, reopening, minimization, and shortcuts.">
+  <img src="Docs/settings-switching.png" width="372" alt="Window Switching settings with window restoration, reopening, cross-display movement, minimization, and shortcuts.">
 </p>
 
 ## Features
@@ -31,6 +31,7 @@
 - Restores minimized windows when you switch apps with **⌘Tab**
 - Restores all minimized windows by default, or only one when no window is visible
 - Asks an app with no visible window to reopen using `open -a`
+- Optionally moves a window from another display to the center of the pointer’s display on **⌘Tab**
 - Optional **Switch apps when no windows remain** focuses the most recently used app with a visible window on the current display
 - Optional **Minimize the previous app’s windows** when switching away
 - Window list for the current app with **⌘`**; hold Shift to reverse, release ⌘ to select, or press Esc to cancel
@@ -112,6 +113,9 @@ When you release ⌘, CmdTab waits for the active app to settle and tries to res
 ### Shortcuts
 
 - **⌘Tab** switches apps and restores all minimized windows by default. Turn off **Restore all minimized windows** to restore a single window only when none are visible. Turn off **Open a window if none are visible** to skip the `open -a` request.
+- **Bring a window to this display if needed** is off by default. When enabled, CmdTab uses the display the pointer was on when you first pressed **⌘Tab**. If the app has no visible window there, CmdTab moves its frontmost visible window to that display and centers it. Even a partially visible window on that display keeps the layout unchanged.
+  - Each time you switch away from an app with **⌘Tab**, CmdTab remembers the size of each visible window on its display. Resize a window and switch away to update its size. Cancelling the switch or switching into an app leaves its records unchanged.
+  - When a window returns to a display, CmdTab restores its last size there, limited to the available space. With no record, width and height scale independently to preserve the same share of the available space. Windows of the same app have separate records. Windows that stay open retain their sizes across CmdTab restarts.
 - **⌘`** opens the current app’s window list. Hold Shift to reverse direction, release ⌘ to select, or press Esc to cancel. Turn off **Show the current app’s window list** to use the system’s window cycling instead.
 - **⇧⌘M** minimizes all windows of the current app.
 - **⌘W** closes the CmdTab settings window and leaves the app running in the background.
@@ -120,7 +124,7 @@ When you release ⌘, CmdTab waits for the active app to settle and tries to res
 
 ### Settings
 
-Click the menu bar icon and choose **Settings…**, or open CmdTab again to bring up Settings. Use **General** for language, launch at login, menu bar visibility, and Accessibility access. Use **Window Switching** to configure window restoration, reopening, minimization, and shortcuts.
+Click the menu bar icon and choose **Settings…**, or open CmdTab again to bring up Settings. Use **General** for language, launch at login, menu bar visibility, and Accessibility access. Use **Window Switching** to configure window restoration, reopening, cross-display movement, minimization, and shortcuts.
 
 **Language** defaults to **Follow System**. Choose **Follow System**, **简体中文**, or **English** in **Settings → General → Language**. Changes take effect immediately and persist across launches. CmdTab falls back to English if neither language is in your preferred languages list.
 
@@ -163,7 +167,7 @@ The menu also includes **Restore all minimized windows** and **Open a window if 
 defaults delete local.cmdtab.CmdTab
 ```
 
-This removes `~/Library/Preferences/local.cmdtab.CmdTab.plist`, which stores your preferences and language choice.
+This removes `~/Library/Preferences/local.cmdtab.CmdTab.plist`, which stores your preferences, language choice, and window sizes.
 
 ## Build and test
 

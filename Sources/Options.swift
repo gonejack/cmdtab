@@ -1,7 +1,7 @@
 import Foundation
 
 enum Option: String, CaseIterable {
-    case restoreAll, openEmpty, minimizePrevious, focusNext, windowSwitcher, minimizeHotkey
+    case restoreAll, openEmpty, moveToDisplay, minimizePrevious, focusNext, windowSwitcher, minimizeHotkey
     case menuBar, paused
 
     var initial: Bool {
