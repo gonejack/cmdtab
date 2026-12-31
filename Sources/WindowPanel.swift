@@ -22,7 +22,7 @@ final class WindowPanel {
         panel.contentView = nil
     }
 
-    func show(app: NSRunningApplication, windows: [AppWindow], selected: Int, onPick: @escaping (Int) -> Void) {
+    func show(app: NSRunningApplication, windows: [WindowChoice], selected: Int, onPick: @escaping (Int) -> Void) {
         guard !windows.isEmpty else { hide(); return }
         let point = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else { return }
@@ -47,7 +47,7 @@ final class WindowPanel {
 
 private struct WindowList: View {
     let name: String
-    let windows: [AppWindow]
+    let windows: [WindowChoice]
     let selected: Int
     let strings: Strings
     let onPick: (Int) -> Void
@@ -82,16 +82,29 @@ private struct WindowList: View {
         .buttonStyle(.plain)
     }
 
-    private func row(_ window: AppWindow, _ index: Int) -> some View {
-        Button {
+    private func row(_ choice: WindowChoice, _ index: Int) -> some View {
+        let title: String
+        let icon: String
+        switch choice {
+        case .window(let window, _):
+            title = window.title.isEmpty ? strings["untitled"] : window.title
+            icon = window.minimized ? "diamond.fill" : "macwindow"
+        case .space(let target, let here):
+            title = target.title.isEmpty ? "\(strings["untitled"]) \(index + 1)" : target.title
+            icon = here ? "macwindow" : "rectangle.on.rectangle"
+        }
+        return Button {
             onPick(index)
         } label: {
             HStack {
-                Image(systemName: window.minimized ? "diamond.fill" : "macwindow")
+                Image(systemName: icon)
                     .font(.caption).foregroundStyle(.secondary).frame(width: 16)
-                Text(window.title.isEmpty ? strings["untitled"] : window.title)
+                Text(title)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
+                if case .space(_, false) = choice {
+                    Text(strings["otherSpace"]).font(.caption).foregroundStyle(.secondary)
+                }
             }
             .frame(height: 36).contentShape(Rectangle())
         }

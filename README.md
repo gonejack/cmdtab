@@ -31,10 +31,10 @@
 - Restores minimized windows when you switch apps with **⌘Tab**
 - Restores all minimized windows by default, or only one when no window is visible
 - Asks an app with no visible window to reopen using `open -a`
-- Optionally moves a window from another display to the center of the pointer’s display on **⌘Tab**
+- Optionally checks other Spaces on the pointer’s display before moving a window from another display on **⌘Tab**
 - Optional **Switch apps when no windows remain** focuses the most recently used app with a visible window on the current display
 - Optional **Minimize the previous app’s windows** when switching away
-- Window list for the current app with **⌘`**; hold Shift to reverse, release ⌘ to select, or press Esc to cancel
+- Switch between the current app’s windows across Spaces on the same display with **⌘`**
 - Minimizes all windows of the current app with **⇧⌘M**
 - Lives in the menu bar with no Dock icon; pause, resume, or quit from the menu
 - Optional launch at login and menu bar icon visibility
@@ -113,10 +113,10 @@ When you release ⌘, CmdTab waits for the active app to settle and tries to res
 ### Shortcuts
 
 - **⌘Tab** switches apps and restores all minimized windows by default. Turn off **Restore all minimized windows** to restore a single window only when none are visible. Turn off **Open a window if none are visible** to skip the `open -a` request.
-- **Bring a window to this display if needed** is off by default. When enabled, CmdTab uses the display the pointer was on when you first pressed **⌘Tab**. If the app has no visible window there, CmdTab moves its frontmost visible window to that display and centers it. Even a partially visible window on that display keeps the layout unchanged.
+- **Bring a window to this display if needed** is off by default. When enabled, CmdTab uses the display the pointer was on when you first pressed **⌘Tab**. If any part of the app’s window is visible there, the layout stays unchanged. If a window is in another Space on that display, CmdTab switches to that Space. Only when no Space on the display has a window for the app does CmdTab move the frontmost visible window from another display and center it.
   - Each time you switch away from an app with **⌘Tab**, CmdTab remembers the size of each visible window on its display. Resize a window and switch away to update its size. Cancelling the switch or switching into an app leaves its records unchanged.
   - When a window returns to a display, CmdTab restores its last size there, limited to the available space. With no record, width and height scale independently to preserve the same share of the available space. Windows of the same app have separate records. Windows that stay open retain their sizes across CmdTab restarts.
-- **⌘`** opens the current app’s window list. Hold Shift to reverse direction, release ⌘ to select, or press Esc to cancel. Turn off **Show the current app’s window list** to use the system’s window cycling instead.
+- **⌘`** opens the current app’s window list, including windows in other Spaces on the focused window’s display. Selecting a window marked **Other Space** switches to its Space. Hold Shift to reverse direction, release ⌘ to select, or press Esc to cancel. Turn off **Show the current app’s window list** to use the system’s window cycling instead.
 - **⇧⌘M** minimizes all windows of the current app.
 - **⌘W** closes the CmdTab settings window and leaves the app running in the background.
 - Turn on **Minimize the previous app’s windows** to minimize the windows of the app you switch away from. When **Restore all minimized windows** is on, all visible windows are minimized; otherwise only the focused window is.
@@ -152,6 +152,11 @@ The menu also includes **Restore all minimized windows** and **Open a window if 
 
 - CmdTab is signed locally and is not notarized by Apple, so the first launch may show a security warning; see the steps above.
 - Accessibility access is required to detect shortcuts and restore or minimize windows. Some apps may not expose their windows to CmdTab.
+- CmdTab prefers the enabled **Switch to Desktop N** shortcuts under **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**. It respects custom key assignments and leaves your system shortcuts unchanged.
+- Full-screen and split-view Spaces have no desktop number. For those Spaces and desktops without an enabled direct shortcut, CmdTab uses the shortcuts for moving left and right a Space (⌃← and ⌃→ by default). Only these relative shortcuts require briefly moving the pointer to the target display and back when it is on another display.
+- Press **⌘`** again during a Space animation to continue cycling from your last selection. Once macOS confirms the Space change, CmdTab continues to the most recently selected window.
+- Before switching desktops with **⌘Tab**, CmdTab tries to raise the selected window if another app covers it on the destination desktop. On arrival it checks keyboard focus and window order.
+- To focus a specific window, CmdTab can send a synthetic mouse-down and mouse-up pair by window ID outside its content area. Identifying Spaces and focusing a specific window use private macOS APIs that may change with system updates. When macOS omits a window’s title on another Space, the list shows a numbered untitled window.
 - Each app decides whether `open -a` shows its main window, creates a new window, or ignores the request.
 - Launch at login requires moving the app to Applications and opening it from there before enabling the option.
 

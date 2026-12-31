@@ -54,7 +54,9 @@ struct AppWindow {
     let frame: CGRect?
     let minimized: Bool
     let focused: Bool
+}
 
+extension AppWindow {
     init?(_ element: AXUIElement, focused: AXUIElement?) throws {
         let keys = [kAXRoleAttribute, kAXSubroleAttribute, kAXMinimizedAttribute, kAXSizeAttribute,
                     kAXTitleAttribute, kAXPositionAttribute]
@@ -124,21 +126,44 @@ struct AppWindow {
 }
 
 struct WindowPlacement {
-    private let bounds: CGRect
     private let workArea: CGRect
 
     init(bounds: CGRect, frame: CGRect, visibleFrame: CGRect) {
-        self.bounds = bounds
         // AppKit counts up from the bottom, while Quartz and AX count down from the top.
         workArea = CGRect(x: bounds.minX + visibleFrame.minX - frame.minX,
                           y: bounds.minY + frame.maxY - visibleFrame.maxY,
                           width: visibleFrame.width, height: visibleFrame.height)
     }
 
-    // Only the destination app's on-screen windows, ordered front to back.
-    func target(in visible: [VisibleWindow]) -> VisibleWindow? {
-        guard !visible.contains(where: { $0.isVisible(on: bounds) }) else { return nil }
-        return visible.first
+    enum Target: Equatable {
+        case otherSpace(VisibleWindow)
+        case move(VisibleWindow)
+    }
+
+    // Only move a window after confirming there is no local window on any Space.
+    static func target(on display: CGRect, visible: [VisibleWindow],
+                       otherSpaces: () -> [SpaceWindow]?) -> Target? {
+        guard !visible.contains(where: { $0.isVisible(on: display) }),
+              let others = otherSpaces() else { return nil }
+        if let local = others.first(where: { $0.window.isVisible(on: display) }) {
+            return .otherSpace(local.window)
+        }
+        return visible.first.map(Target.move)
+    }
+
+    // Maximized windows on different Spaces can have identical frames. Only
+    // fall back to the focused geometry match when its ID is unavailable.
+    static func match(_ target: VisibleWindow, in windows: [AppWindow],
+                      id: (AppWindow) -> CGWindowID?) -> AppWindow? {
+        var fallback: AppWindow?
+        for window in windows where window.matches(target) {
+            if let number = id(window) {
+                if number == target.id { return window }
+            } else if fallback == nil || window.focused {
+                fallback = window
+            }
+        }
+        return fallback
     }
 
     func size(for size: CGSize, from sourceArea: CGSize, remembered: CGSize? = nil) -> CGSize? {
@@ -178,21 +203,23 @@ enum Windows {
     }
 
     // Quartz returns front-to-back order and only windows on the currently visible Spaces.
-    static func visible() -> [VisibleWindow]? {
+    nonisolated static func visible() -> [VisibleWindow]? {
         guard let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]] else { return nil }
-        return entries.compactMap { entry in
-            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
-                  let id = entry[kCGWindowNumber as String] as? CGWindowID,
-                  entry[kCGWindowLayer as String] as? Int == 0,
-                  (entry[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0.05,
-                  let bounds = entry[kCGWindowBounds as String] as? [String: CGFloat],
-                  let x = bounds["X"], let y = bounds["Y"],
-                  let width = bounds["Width"], let height = bounds["Height"] else { return nil }
-            let frame = CGRect(x: x, y: y, width: width, height: height)
-            guard WindowFilter.usable(frame.size) else { return nil }
-            return VisibleWindow(pid: pid, id: id, frame: frame)
-        }
+        return entries.compactMap { document($0) }
+    }
+
+    nonisolated static func document(_ entry: [String: Any]) -> VisibleWindow? {
+        guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+              let id = entry[kCGWindowNumber as String] as? CGWindowID,
+              entry[kCGWindowLayer as String] as? Int == 0,
+              (entry[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0.05,
+              let bounds = entry[kCGWindowBounds as String] as? [String: CGFloat],
+              let x = bounds["X"], let y = bounds["Y"],
+              let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+        let frame = CGRect(x: x, y: y, width: width, height: height)
+        guard WindowFilter.usable(frame.size) else { return nil }
+        return VisibleWindow(pid: pid, id: id, frame: frame)
     }
 
     static var displays: [CGRect] {
@@ -205,7 +232,7 @@ enum Windows {
         return screens.first { $0.frame.contains(point) }?.cgDirectDisplayID
     }
 
-    private static func displayKey(_ id: CGDirectDisplayID) -> String {
+    static func displayKey(_ id: CGDirectDisplayID) -> String {
         guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return String(id) }
         return CFUUIDCreateString(nil, uuid) as String
     }
@@ -216,19 +243,19 @@ enum Windows {
         return WindowSizeHistory.snapshot(windows, displays: screens.map { (displayKey($0), CGDisplayBounds($0)) })
     }
 
-    static func moveIfNeeded(_ windows: [AppWindow], visible: [VisibleWindow], to id: CGDirectDisplayID,
-                             history: WindowSizeHistory) {
+    static func move(_ target: VisibleWindow, in windows: [AppWindow], to id: CGDirectDisplayID,
+                     history: WindowSizeHistory) {
         let screens = NSScreen.screens
-        guard !visible.isEmpty, let screen = screens.first(where: { $0.cgDirectDisplayID == id }) else { return }
-        let placement = WindowPlacement(bounds: CGDisplayBounds(id), frame: screen.frame,
-                                        visibleFrame: screen.visibleFrame)
-        guard let target = placement.target(in: visible), let sourceBounds = target.display(in: displays),
+        guard let screen = screens.first(where: { $0.cgDirectDisplayID == id }),
+              let sourceBounds = target.display(in: displays),
               let source = screens.first(where: { $0.cgDirectDisplayID.map(CGDisplayBounds) == sourceBounds })
         else { return }
-        // Several windows can share the same bounds, especially when maximized.
-        let matches = windows.filter { $0.matches(target) }
-        guard let window = matches.first(where: \.focused) ?? matches.first,
+        let bounds = CGDisplayBounds(id)
+        let placement = WindowPlacement(bounds: bounds, frame: screen.frame, visibleFrame: screen.visibleFrame)
+        guard let window = WindowPlacement.match(target, in: windows, id: { SpaceActivation.id(of: $0.element) }),
               window.element.value("AXFullScreen") as? Bool != true,
+              let visible = visible(), visible.contains(target),
+              !visible.contains(where: { $0.pid == target.pid && $0.isVisible(on: bounds) }),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
         window.move(to: placement, from: source.visibleFrame.size,
                     remembered: history.size(for: target, on: displayKey(id)))

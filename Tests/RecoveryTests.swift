@@ -121,11 +121,78 @@ struct RecoveryTests {
         check(!Option.moveToDisplay.initial, "Moving windows across displays is opt-in")
         let placement = WindowPlacement(bounds: dock, frame: dock,
                                         visibleFrame: CGRect(x: 0, y: 78, width: 1512, height: 871))
-        check(placement.target(in: []) == nil, "Nothing to move when no windows are visible")
-        check(placement.target(in: [remoteSibling, last]) == nil, "Keep a local window behind a remote one")
-        check(placement.target(in: [across]) == nil, "Leave a window spanning both displays in place")
-        check(placement.target(in: [edge]) == edge, "A window touching the edge is still on the other display")
-        check(placement.target(in: [remoteSibling, moved]) == remoteSibling, "Move only the frontmost window")
+        func target(_ visible: [VisibleWindow], others: [VisibleWindow] = [],
+                    on screen: CGRect = dock) -> WindowPlacement.Target? {
+            WindowPlacement.target(on: screen, visible: visible) {
+                others.map { SpaceWindow(window: $0, title: "") }
+            }
+        }
+        check(target([]) == nil, "Nothing to move when no windows are visible")
+        check(target([remoteSibling, last]) == nil, "Keep a local window behind a remote one")
+        check(target([across]) == nil, "Leave a window spanning both displays in place")
+        check(target([edge]) == .move(edge), "A window touching the edge is still on the other display")
+        check(target([remoteSibling, moved]) == .move(remoteSibling), "Move only the frontmost window")
+        check(SpaceWindow.otherIDs(all: [10, 11, 12, 11, 0, 13], current: [10, 12]) == [11, 13],
+              "Keep other Spaces in order, excluding duplicates and windows on all Spaces")
+        check(SpaceWindow.otherIDs(all: [10, 11], current: [10, 11]).isEmpty, "Single desktop")
+        await checkSpaceSwitching(check)
+        let sameFrame = VisibleWindow(pid: last.pid, id: 15, frame: last.frame)
+        let extras = [remoteSibling, sameFrame, sibling].map { SpaceWindow(window: $0, title: "") }
+        let element = AXUIElementCreateSystemWide()
+        let focused = AppWindow(element: element, title: "A", frame: last.frame, minimized: false, focused: true)
+        let minimized = AppWindow(element: element, title: "B", frame: nil, minimized: true, focused: false)
+        let published = AppWindow(element: element, title: "C", frame: sibling.frame, minimized: false, focused: false)
+        let choices = WindowChoice.merge([focused, minimized, published], with: extras, on: dock) { window in
+            switch window.title {
+            case "A": last.id
+            case "C": sibling.id
+            default: nil
+            }
+        }
+        check(choices.count == 4 && choices.firstIndex(where: \.focused) == 0,
+              "Append local Spaces without duplicating AX windows or losing the cycle starting point")
+        guard case .window(let kept, _) = choices[1], case .space(let extra, false) = choices[2],
+              case .space(let named, false) = choices[3] else { preconditionFailure("Unexpected cycle order") }
+        check(kept.minimized && extra.window == sameFrame, "Keep minimized windows and distinct windows at the same position")
+        check(named.window == sibling && named.title == published.title, "Use the AX title for a known Space window")
+        let now = ContinuousClock.now
+        guard let repeatCycle = RecentCycle(choices, selected: 2, now: now),
+              case .space(let back, false) = repeatCycle.windows[0],
+              case .window(let docked, _) = repeatCycle.windows[1],
+              case .space(let active, true) = repeatCycle.windows[2]
+        else { preconditionFailure("Missing destinations for a repeated window switch") }
+        check(repeatCycle.canResume(last.pid, now: now + .milliseconds(120)) && repeatCycle.selected == 2,
+              "A quick repeat advances from the last choice while AX still reports the old focus")
+        check(back.window == last && active.window == sameFrame && docked.minimized,
+              "Switch back by ID even when both desktop windows have identical bounds")
+        check(!repeatCycle.canResume(last.pid + 1, now: now) && !repeatCycle.canResume(last.pid, now: now + .seconds(2)),
+              "Discard a stale list or a list from another app")
+        check(RecentCycle(choices, selected: 1) == nil, "Minimized windows use the normal restore path")
+        let singleDisplay = WindowChoice.merge([focused], with: extras, on: dock) { _ in last.id }
+        check(singleDisplay.count == 3, "Cycle other desktops on the focused display and skip remote desktops")
+        check(WindowChoice.merge([focused], with: [], on: dock) { _ in nil }.count == 1,
+              "Leave the original window list alone on a single desktop")
+        let twin = AppWindow(element: element, title: "D", frame: last.frame, minimized: false, focused: false)
+        let matched = WindowPlacement.match(sameFrame, in: [focused, twin]) { $0.focused ? last.id : sameFrame.id }
+        check(matched?.title == twin.title, "Move the visible window even when its twin reports focus")
+        check(WindowPlacement.match(sameFrame, in: [focused]) { _ in last.id } == nil,
+              "A matching frame cannot override a conflicting window ID")
+        check(WindowPlacement.match(last, in: [twin, focused]) { _ in nil }?.focused == true,
+              "Preserve focused-frame matching if AX cannot provide window IDs")
+        check(target([remoteSibling], others: [last]) == .otherSpace(last),
+              "Prefer another Space on this display to moving a remote window")
+        check(target([], others: [remoteSibling, last, sibling]) == .otherSpace(last),
+              "Visit a local Space even when AX and the current desktop have no windows")
+        check(target([remoteSibling], others: [across]) == .otherSpace(across),
+              "A partial overlap on another Space counts as local")
+        check(target([remoteSibling], others: [moved]) == .move(remoteSibling),
+              "A remote Space does not block moving a visible remote window")
+        check(target([], others: [remoteSibling]) == nil, "Never move an off-Space window")
+        check(WindowPlacement.target(on: dock, visible: [last], otherSpaces: {
+            preconditionFailure("Do not query other Spaces when a local window is visible")
+        }) == nil, "Prefer the current desktop to any other Space")
+        check(WindowPlacement.target(on: dock, visible: [remoteSibling], otherSpaces: { nil }) == nil,
+              "A failed Space query cannot authorize a move")
         check(placement.origin(for: normal) == CGPoint(x: 331, y: 164), "Center between the menu bar and Dock")
         check(placement.origin(for: external.size) == CGPoint(x: 0, y: 33), "Keep an oversized title bar accessible")
         let raisedDisplay = WindowPlacement(bounds: external,
@@ -133,7 +200,10 @@ struct RecoveryTests {
                                             visibleFrame: CGRect(x: 1572, y: 291, width: 1860, height: 1050))
         check(raisedDisplay.origin(for: CGSize(width: 900, height: 600)) == CGPoint(x: 2052, y: -134),
               "Convert a raised display with a left Dock to AX coordinates")
-        check(raisedDisplay.target(in: [last]) == last, "Move from primary to secondary too")
+        check(target([last], on: external) == .move(last), "Move from primary to secondary too")
+        let raisedWindow = VisibleWindow(pid: 1, id: 14, frame: CGRect(x: 1600, y: -345, width: 400, height: 310))
+        check(target([last], others: [sibling, raisedWindow], on: external) == .otherSpace(raisedWindow),
+              "Find the window on an external display above the primary display")
 
         // Move to Next Display in Raycast 2.18.1, measured in points on 2x and 1x screens.
         let laptopArea = CGSize(width: 1512, height: 871)

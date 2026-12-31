@@ -1,5 +1,16 @@
 import AppKit
 
+extension CGRect {
+    func display(in displays: [CGRect]) -> CGRect? {
+        func area(_ display: CGRect) -> CGFloat {
+            let overlap = intersection(display)
+            return overlap.isNull ? 0 : overlap.width * overlap.height
+        }
+        guard let screen = displays.max(by: { area($0) < area($1) }), area(screen) > 0 else { return nil }
+        return screen
+    }
+}
+
 struct VisibleWindow: Equatable {
     let pid: pid_t
     let id: CGWindowID
@@ -10,12 +21,15 @@ struct VisibleWindow: Equatable {
     }
 
     func display(in displays: [CGRect]) -> CGRect? {
-        func area(_ display: CGRect) -> CGFloat {
-            let overlap = frame.intersection(display)
-            return overlap.isNull ? 0 : overlap.width * overlap.height
-        }
-        guard let screen = displays.max(by: { area($0) < area($1) }), area(screen) > 0 else { return nil }
-        return screen
+        frame.display(in: displays)
+    }
+
+    // Quartz lists ordinary windows front to back. Use the frame after the
+    // Space change, since the window may have moved during the transition.
+    func isCovered(in visible: [VisibleWindow], by eligible: (VisibleWindow) -> Bool = { _ in true }) -> Bool {
+        guard let index = visible.firstIndex(where: { $0.id == id && $0.pid == pid }) else { return false }
+        let bounds = visible[index].frame
+        return visible[..<index].contains { $0.pid != pid && $0.isVisible(on: bounds) && eligible($0) }
     }
 
     /// The original window must have disappeared, not just moved or lost focus.
@@ -105,7 +119,16 @@ final class LastWindowMonitor: NSObject {
     }
 
     private func track(_ app: NSRunningApplication?) {
-        detach()
+        // Switching between two full-screen windows of one process only
+        // changes the snapshot. Re-registering AX notifications can block
+        // the input tap while that process handles the Space transition.
+        let reuse = app == source && observer != nil
+        if reuse {
+            cancel()
+            snapshot = WindowSnapshot()
+        } else {
+            detach()
+        }
         guard enabled, let app, app.activationPolicy == .regular,
               app != .current else { return }
         source = app
@@ -117,7 +140,7 @@ final class LastWindowMonitor: NSObject {
         // Refresh after activation without treating it as a dismissal.
         check(after: .activation)
 
-        guard Access.allowed(for: app.bundleIdentifier) else { return }
+        guard !reuse, Access.allowed(for: app.bundleIdentifier) else { return }
         var created: AXObserver?
         let callback: AXObserverCallback = { _, _, event, context in
             guard let context else { return }

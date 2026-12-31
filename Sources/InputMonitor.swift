@@ -9,7 +9,8 @@ final class InputMonitor {
     private var source: CFRunLoopSource?
     private var previous: Switcher.Source?
     private var cycleApp: NSRunningApplication?
-    private var cycleWindows: [AppWindow] = []
+    private var cycleWindows: [WindowChoice] = []
+    private var recentCycle: RecentCycle?
     private var selection = 0
 
     var running: Bool {
@@ -23,10 +24,15 @@ final class InputMonitor {
             return
         }
         stop()
-        let events: [CGEventType] = [.flagsChanged, .keyDown]
+        let events: [CGEventType] = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         let callback: CGEventTapCallBack = { _, type, event, context in
             guard let context else { return Unmanaged.passUnretained(event) }
+            if type == .keyDown || type == .flagsChanged || type == .leftMouseDown,
+               event.getIntegerValueField(.eventSourceUserData) == SpaceActivation.eventTag
+                || event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid()) {
+                return Unmanaged.passUnretained(event)
+            }
             let monitor = Unmanaged<InputMonitor>.fromOpaque(context).takeUnretainedValue()
             let code = type == .keyDown ? event.getIntegerValueField(.keyboardEventKeycode) : 0
             let flags = event.flags
@@ -62,6 +68,7 @@ final class InputMonitor {
         previous = nil
         cycleApp = nil
         cycleWindows = []
+        recentCycle = nil
         panel.hide()
         switcher.cancel()
         lastWindow.cancel()
@@ -77,6 +84,12 @@ final class InputMonitor {
     private func route(_ type: CGEventType, code: Int64, flags: CGEventFlags) -> Bool {
         let command = flags.contains(.maskCommand)
         let shift = flags.contains(.maskShift)
+        if type != .flagsChanged && !(type == .keyDown && command && code == 50) {
+            recentCycle = nil
+        }
+        // Pressing Command in preparation for the next shortcut can overlap
+        // the slide. Wait for an actual key or mouse press to interrupt it.
+        if type != .flagsChanged { switcher.cancel() }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             cancel()
@@ -95,8 +108,18 @@ final class InputMonitor {
                 enqueue { $0.cancel() }
                 return handled
             }
-            guard command, !flags.contains(.maskControl), code == 48 || code == 50 || code == 46 || code == 13,
-                  let app = NSWorkspace.shared.frontmostApplication else { return false }
+            guard command, !flags.contains(.maskControl), code == 48 || code == 50 || code == 46 || code == 13
+            else { return false }
+            if code == 50, previous == nil, !flags.contains(.maskAlternate) {
+                let custom = Option.windowSwitcher.enabled
+                // Mission Control may briefly make another app frontmost on
+                // the way to our window. Keep an uninterrupted cycle together.
+                let owner = custom ? continuingCycleApp() : nil
+                guard let app = owner ?? NSWorkspace.shared.frontmostApplication, app != .current else { return false }
+                enqueue { $0.cycle(app: app, reverse: shift, custom: custom) }
+                return custom
+            }
+            guard let app = NSWorkspace.shared.frontmostApplication else { return false }
             if code == 48 { // System ⌘Tab, including reverse and repeated steps.
                 let point = Option.moveToDisplay.enabled ? NSEvent.mouseLocation : nil
                 enqueue { monitor in
@@ -107,10 +130,6 @@ final class InputMonitor {
                         monitor.previous = Switcher.Source(app: app, point: point)
                     }
                 }
-            } else if code == 50, previous == nil, !flags.contains(.maskAlternate), app != .current {
-                let custom = Option.windowSwitcher.enabled
-                enqueue { $0.cycle(app: app, reverse: shift, custom: custom) }
-                return custom
             } else if code == 46, shift, !flags.contains(.maskAlternate), Option.minimizeHotkey.enabled {
                 enqueue { monitor in
                     monitor.cancel()
@@ -132,14 +151,27 @@ final class InputMonitor {
         return false
     }
 
+    private func continuingCycleApp() -> NSRunningApplication? {
+        guard let pid = switcher.switchingPID else { return nil }
+        if cycleApp?.processIdentifier == pid { return cycleApp }
+        guard recentCycle?.canResume(pid) == true else { return nil }
+        return NSRunningApplication(processIdentifier: pid)
+    }
+
     private func cycle(app: NSRunningApplication, reverse: Bool, custom: Bool) {
         switcher.cancel()
         lastWindow.cancel()
         if cycleApp != app {
             endCycle(commit: false)
             cycleApp = app
-            if custom { cycleWindows = Windows.list(app) ?? [] }
-            selection = cycleWindows.firstIndex(where: \.focused) ?? (reverse ? 0 : -1)
+            if custom, let recentCycle, recentCycle.canResume(app.processIdentifier) {
+                cycleWindows = recentCycle.windows
+                selection = recentCycle.selected
+            } else {
+                if custom { cycleWindows = WindowChoice.list(for: app) }
+                selection = cycleWindows.firstIndex(where: \.focused) ?? (reverse ? 0 : -1)
+            }
+            recentCycle = nil
         }
         let count = cycleWindows.count
         guard count > 0 else { return }
@@ -157,9 +189,14 @@ final class InputMonitor {
             cycleApp = nil
             cycleWindows = []
         }
-        guard commit, app == NSWorkspace.shared.frontmostApplication else { return }
+        guard commit else { return }
+        if app != NSWorkspace.shared.frontmostApplication {
+            guard switcher.switchingPID == app.processIdentifier,
+                  cycleWindows.indices.contains(selection), case .space = cycleWindows[selection] else { return }
+        }
         if cycleWindows.indices.contains(selection) {
-            cycleWindows[selection].raise()
+            recentCycle = RecentCycle(cycleWindows, selected: selection)
+            switcher.select(cycleWindows[selection], in: app)
         } else {
             switcher.revealCurrent(app)
         }
