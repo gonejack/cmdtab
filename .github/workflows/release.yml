@@ -102,7 +102,9 @@ jobs:
           COMMIT: ${{ needs.build.outputs.commit }}
           NOTES: >-
             Download the macOS arm64 ZIP below, unzip it, and move `CmdTab.app` to Applications.
+
             CmdTab requires macOS ${{ needs.build.outputs.minimum_macos }} or later.
+
             The app is signed locally and has not been notarized by Apple.
         run: |
           version=${TAG#v}
