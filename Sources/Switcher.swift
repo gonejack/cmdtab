@@ -184,12 +184,26 @@ final class Switcher {
         return sent
     }
 
-    private func visit(_ target: VisibleWindow, in app: NSRunningApplication, windows: [AppWindow]? = nil) {
+    // A move onto a full-screen display can put the window on an inactive
+    // desktop. WindowServer may still report its old display for a few frames.
+    static func routeAfterMove(to display: String, read: () -> SpaceRoute?) async -> SpaceRoute? {
+        let deadline = ContinuousClock.now + .milliseconds(300)
+        while !Task.isCancelled && .now < deadline {
+            if let route = read(), route.display == display {
+                return route.steps.isEmpty ? nil : route
+            }
+            guard await delay(16) else { return nil }
+        }
+        return nil
+    }
+
+    private func visit(_ target: VisibleWindow, in app: NSRunningApplication, windows: [AppWindow]? = nil,
+                       from route: SpaceRoute? = nil) {
         guard current(app) || switchingPID == target.pid else { return }
         cancelVisit()
         visitTask = Task {
             guard !Task.isCancelled, !app.isTerminated, !app.isHidden, app.processIdentifier == target.pid else { return }
-            let incoming = windows == nil ? nil : SpaceActivation.route(to: target)
+            let incoming = route ?? (windows == nil ? nil : SpaceActivation.route(to: target))
             let desktop = incoming.flatMap { $0.desktopHotKey != nil && !$0.steps.isEmpty ? $0 : nil }
             if let desktop, let windows {
                 if SpaceActivation.prepareForSwitch(target, route: desktop, windows: windows) {
@@ -199,7 +213,7 @@ final class Switcher {
             async let earlyFocus = Self.focusOnArrival(target, route: desktop)
             // The system can activate a different app on each intermediate desktop.
             // A new key or mouse press cancels this task through InputMonitor.
-            let arrived = await navigator.navigate(for: target.pid,
+            let arrived = await navigator.navigate(for: target.pid, from: route,
                 read: { SpaceActivation.route(to: target) },
                 animating: SpaceActivation.isAnimating, step: SpaceActivation.step)
             guard !Task.isCancelled, !app.isTerminated else { return }
@@ -326,7 +340,11 @@ final class Switcher {
                 case .otherSpace(let window):
                     visit(window, in: app, windows: windows)
                 case .move(let window):
-                    Windows.move(window, in: windows, to: display, history: history)
+                    guard Windows.move(window, in: windows, to: display, history: history) else { return }
+                    let key = Windows.displayKey(display)
+                    guard let route = await Self.routeAfterMove(to: key, read: { SpaceActivation.route(to: window) })
+                    else { return }
+                    visit(window, in: app, windows: windows, from: route)
                 }
                 return
             }
@@ -390,10 +408,10 @@ final class SpaceNavigator {
         return transition.pid
     }
 
-    func navigate(for pid: pid_t, read: () -> SpaceRoute?, animating: (String) -> Bool,
+    func navigate(for pid: pid_t, from origin: SpaceRoute? = nil, read: () -> SpaceRoute?, animating: (String) -> Bool,
                   step: (SpaceRoute) async -> Bool) async -> Bool {
         guard !Task.isCancelled else { return false }
-        var first = read()
+        var first = origin ?? read()
         // Window membership may be unavailable for a few frames mid-slide.
         while first == nil && switchingPID == pid {
             do { try await Task.sleep(for: .milliseconds(16)) } catch { return false }

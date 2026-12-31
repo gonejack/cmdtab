@@ -31,9 +31,32 @@ extension RecoveryTests {
         check(fallback?.direct == false && fallback?.code == 123, "Use arrows when Switch to Desktop 2 is disabled")
         let fullscreenKey = fullScreen?.shortcut { key in key == 81 ? (124, .maskControl) : nil }
         check(fullscreenKey?.code == 124 && fullscreenKey?.direct == false, "Full-screen targets still use arrows")
+
+        // Moving a regular window from the laptop onto a full-screen display
+        // leaves it on that display's ordinary desktop. Membership can lag AX.
+        var memberships = [route(1352, to: 1), nil, route(1352, to: 1225)].makeIterator()
+        let relocated = await Switcher.routeAfterMove(to: "external") { memberships.next() ?? nil }
+        check(relocated?.display == "external" && relocated?.steps == [1356, 1225],
+              "Wait for the moved window's own desktop on the destination display")
+        let local = await Switcher.routeAfterMove(to: "external") { route(1225, to: 1225) }
+        check(local == nil, "Leave the window alone when it moved onto the active desktop")
+        let unmoved = await Switcher.routeAfterMove(to: "external") { route(1352, to: 10) }
+        check(unmoved == nil, "Never follow the old display, even if its desktop is inactive")
+        let interruptedMove = Task {
+            await Switcher.routeAfterMove(to: "external") {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return nil
+            }
+        }
+        check(await interruptedMove.value == nil, "New input cancels the wait for window membership")
+        let redirected = await SpaceNavigator().navigate(for: 12, from: relocated,
+            read: { route(1352, to: 10) }, animating: { _ in false },
+            step: { _ in preconditionFailure("The moved window has left the destination display") })
+        check(!redirected, "Recheck the move destination before sending a shortcut")
+
         var queried: [Int32] = []
         var desktop: UInt64 = 1352
-        let jumped = await SpaceNavigator().navigate(for: 12, read: { route(desktop, to: 1225) },
+        let jumped = await SpaceNavigator().navigate(for: 12, from: relocated, read: { route(desktop, to: 1225) },
                                                     animating: { _ in false }, step: { plan in
             let shortcut = plan.shortcut { key in
                 queried.append(key)

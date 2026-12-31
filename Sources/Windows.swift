@@ -106,16 +106,17 @@ extension AppWindow {
         return element.set(kAXPositionAttribute, position)
     }
 
-    func move(to placement: WindowPlacement, from sourceArea: CGSize, remembered: CGSize?) {
+    func move(to placement: WindowPlacement, from sourceArea: CGSize, remembered: CGSize?) -> Bool {
         guard let frame, var size = placement.size(for: frame.size, from: sourceArea, remembered: remembered)
-        else { return }
+        else { return false }
         // Move first so the source display doesn't constrain a window that needs to grow.
-        guard setPosition(placement.origin(for: size)) else { return }
-        guard size != frame.size, let value = AXValueCreate(.cgSize, &size) else { return }
+        guard setPosition(placement.origin(for: size)) else { return false }
+        guard size != frame.size, let value = AXValueCreate(.cgSize, &size) else { return true }
         let resized = element.set(kAXSizeAttribute, value)
         // Fixed-size windows and apps with resize increments can reject or adjust the request.
         let actual = Self.readSize(element.value(kAXSizeAttribute)) ?? (resized ? size : frame.size)
         if actual != size { _ = setPosition(placement.origin(for: actual)) }
+        return true
     }
 
     func raise() {
@@ -244,21 +245,21 @@ enum Windows {
     }
 
     static func move(_ target: VisibleWindow, in windows: [AppWindow], to id: CGDirectDisplayID,
-                     history: WindowSizeHistory) {
+                     history: WindowSizeHistory) -> Bool {
         let screens = NSScreen.screens
         guard let screen = screens.first(where: { $0.cgDirectDisplayID == id }),
               let sourceBounds = target.display(in: displays),
               let source = screens.first(where: { $0.cgDirectDisplayID.map(CGDisplayBounds) == sourceBounds })
-        else { return }
+        else { return false }
         let bounds = CGDisplayBounds(id)
         let placement = WindowPlacement(bounds: bounds, frame: screen.frame, visibleFrame: screen.visibleFrame)
         guard let window = WindowPlacement.match(target, in: windows, id: { SpaceActivation.id(of: $0.element) }),
               window.element.value("AXFullScreen") as? Bool != true,
               let visible = visible(), visible.contains(target),
               !visible.contains(where: { $0.pid == target.pid && $0.isVisible(on: bounds) }),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return }
-        window.move(to: placement, from: source.visibleFrame.size,
-                    remembered: history.size(for: target, on: displayKey(id)))
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else { return false }
+        return window.move(to: placement, from: source.visibleFrame.size,
+                           remembered: history.size(for: target, on: displayKey(id)))
     }
 
     static func minimize(_ windows: [AppWindow], all: Bool) {
